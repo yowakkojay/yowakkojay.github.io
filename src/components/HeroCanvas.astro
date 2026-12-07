@@ -1,6 +1,7 @@
 <div class="hero-canvas-wrap" aria-hidden="true">
 	{/* 两层画布：下层是地形（纸面方格 + 等高线 + 指针聚光），变化很慢，按固定间隔重绘；
-	   上层是赛跑（起点、轨迹、涟漪），每次出帧都重绘 */}
+	   上层是赛跑（起点、轨迹、涟漪），每次出帧都重绘。
+	   WebGL 下只用上层一张画布（地形缓存在纹理里垫在轨迹之下），下层不显示 */}
 	<canvas id="hero-terrain"></canvas>
 	<canvas id="hero-canvas"></canvas>
 	{/* 主题色代理：color/background-color 引用主题变量；切换动画期间 ThemeToggle 用 JS
@@ -68,7 +69,7 @@
 	// 数学意象，也是这本实验笔记本的扉页版画。
 	//
 	//  · 地形：若干缓慢游走的钟形峰/谷核（紧支撑，(1 − r²/R²)³）叠加成标量场 L(θ)，
-	//          marching squares 逐帧提取等高线
+	//          逐帧提取 23 条等高线
 	//  · 赛跑：每轮从三个高地同时出发六种梯度下降方案（SGD / Momentum / Nesterov /
 	//          AdaGrad / RMSProp / Adam，见 data/heroOptimizers.ts）。选中的方案用 accent
 	//          高亮，其余五种留淡色轨迹做对照——同一段山坡，不同算法走出不同的路
@@ -78,13 +79,15 @@
 	// 地形游走、迭代步进与每轮时长共用一个模拟时钟：外观设置面板里的"动画速度"只是倍速推动
 	// 它，读者看到的是同一段地形的慢放或快进。
 	//
-	// 纯 Canvas 2D，零依赖。地形是时间的闭式函数（无累积漂移），轨迹是固定容量的环形缓冲
-	// （无内存增长），画布每次清空重绘（无残影堆积），因此可以无限期流畅运行。
+	// 零依赖。地形是时间的闭式函数（无累积漂移），轨迹是固定容量的环形缓冲（无内存增长），
+	// 画布每次清空重绘（无残影堆积），因此可以无限期流畅运行。
 	//
-	// 开销控制（无风扇的机器上，这块画布是整页最贵的东西）：
-	//  · 限帧——出帧频率不跟着屏幕刷新率走，稳定在 60 帧/秒上下
-	//  · 分层——地形层每秒只挪几个像素，1× 下每秒重绘 20 次就够；赛跑层每次出帧都重绘
-	//  · 等高线只走各自跨过的格子（见 utils/heroContours.ts），而不是每条线都扫一遍全图
+	// 绘制有两条路，画出来的东西一样（无风扇的机器上，这块画布是整页最贵的东西）：
+	//  · WebGL（utils/heroGl.ts）：地形缓存成纹理按低频刷新，轨迹与指针聚光全在 GPU 上算，主线程每帧
+	//    只填一小块 uniform、发几次绘制，工作量与线段数无关——逐帧出画，不限帧。
+	//  · Canvas 2D（拿不到 WebGL 时）：每帧要在 CPU 上重建几千条线段的路径，开销随刷新率线性涨，
+	//    于是限帧到 60 帧/秒上下（utils/framePacer.ts）、地形层低频重绘、等高线只走各自跨过的格子
+	//    （utils/heroContours.ts）。
 
 	import {
 		HERO_DEFAULT_OPTIMIZER,
@@ -104,6 +107,7 @@
 		createContourBuckets,
 		traceContour,
 	} from "@/utils/heroContours";
+	import { createHeroGlRenderer, type GlConfig, type GlFrame, type GlRipple } from "@/utils/heroGl";
 
 	// ───────────────────────── 调参区 ─────────────────────────
 	const CELL_TIERS = [5, 8, 12]; // 等高线采样格距（CSS px）；帧耗时超标时自动降档
@@ -136,6 +140,48 @@
 	const TAU = Math.PI * 2;
 	const BUCKETS = 4; // 高亮轨迹按新旧分几档透明度绘制
 	const OPT_COUNT = HERO_OPTIMIZERS.length;
+	const MAX_RIPPLES = 4; // 同时保留的点击涟漪数
+
+	// 等高线档位：越靠近谷底越实（优化器要去的地方），山峰处退成背景
+	const LEVELS: Level[] = [];
+	for (let k = 0, L = LEVEL_MIN; L <= LEVEL_MAX + 1e-9; k++, L += LEVEL_STEP) {
+		const index = k % INDEX_EVERY === 0;
+		const depth = Math.min(1, Math.max(0, (1.1 - L) / 2.5));
+		LEVELS.push({ L, index, alpha: (index ? INDEX_ALPHA : LINE_ALPHA) * (0.62 + 0.5 * depth) });
+	}
+
+	// WebGL 渲染的样式：和下面 Canvas 2D 绘制里写死的是同一组数字
+	const GL_CONFIG: GlConfig = {
+		optCount: OPT_COUNT,
+		trailMax: TRAIL_MAX,
+		dotEvery: DOT_EVERY,
+		maxStarts: STARTS,
+		maxRipples: MAX_RIPPLES,
+		levelMin: LEVEL_MIN,
+		levelStep: LEVEL_STEP,
+		levels: LEVELS.map((lv) => ({ width: lv.index ? 1.2 : 1, alpha: lv.alpha })),
+		paperStep: PAPER_STEP,
+		paperAlpha: PAPER_ALPHA,
+		spotRadius: SPOT_RADIUS,
+		ghostWidth: 1,
+		ghostAlpha: GHOST_ALPHA,
+		ghostHeadRadius: 1.6,
+		ghostHeadAlpha: GHOST_HEAD_ALPHA,
+		selectedWidth: 1.2,
+		selectedAlpha: 0.4,
+		dotRadius: 1.3,
+		dotAlpha: [0.12, 0.62],
+		coreRadius: 2.3,
+		haloRadius: 14,
+		haloAlpha: 0.4,
+		startRadius: 3.5,
+		startWidth: 1,
+		startAlpha: 0.4,
+		rippleFrom: 5,
+		rippleSpan: 44,
+		rippleWidth: 1.2,
+		rippleAlpha: 0.6,
+	};
 
 	interface Blob {
 		u: number;
@@ -229,9 +275,17 @@
 		const terrainCanvas = document.getElementById("hero-terrain") as HTMLCanvasElement | null;
 		const canvas = document.getElementById("hero-canvas") as HTMLCanvasElement | null;
 		if (!canvas || !terrainCanvas) return; // 不在首页
-		const ctx = canvas.getContext("2d"); // 上层：赛跑
-		const tctx = terrainCanvas.getContext("2d"); // 下层：地形
-		if (!ctx || !tctx) return;
+		// 能用 WebGL 就用 WebGL，用不了再退回 Canvas 2D。画布的上下文类型一旦定下就改不了，
+		// 所以顺序不能反
+		const gl = createHeroGlRenderer(canvas, GL_CONFIG);
+		const ctx2d = gl ? null : canvas.getContext("2d");
+		const tctx2d = gl ? null : terrainCanvas.getContext("2d");
+		if (!gl && (!ctx2d || !tctx2d)) return;
+		// WebGL 模式下下面所有 2D 绘制一次都不会被调用；这两个引用只是让类型成立
+		const ctx = ctx2d as CanvasRenderingContext2D;
+		const tctx = tctx2d as CanvasRenderingContext2D;
+		// WebGL 里地形与轨迹画在同一张画布上，地形画布不显示（留着它：DOM 还是页面自己的样子）
+		terrainCanvas.style.display = gl ? "none" : "";
 		const wrap = canvas.parentElement;
 		const textBlock = canvas.closest("section")?.querySelector<HTMLElement>("[data-hero-text]");
 		const header = document.getElementById("main-header");
@@ -270,18 +324,7 @@
 		const well = makeBlob(0, 0, WELL_AMP, WELL_SIGMA); // 指针势阱：数组末位
 		blobs.push(well);
 
-		const levels: Level[] = [];
-		for (let k = 0, L = LEVEL_MIN; L <= LEVEL_MAX + 1e-9; k++, L += LEVEL_STEP) {
-			const index = k % INDEX_EVERY === 0;
-			// 越靠近谷底越实（优化器要去的地方），山峰处退成背景
-			const depth = Math.min(1, Math.max(0, (1.1 - L) / 2.5));
-			levels.push({
-				L,
-				index,
-				alpha: (index ? INDEX_ALPHA : LINE_ALPHA) * (0.62 + 0.5 * depth),
-			});
-		}
-
+		const levels = LEVELS;
 		const levelValues = levels.map((lv) => lv.L);
 
 		// ── 采样网格 ──
@@ -296,6 +339,7 @@
 		let buckets = createContourBuckets(0, 0); // 每条等高线名下的格子：等高线追踪只走这些格子
 
 		const buildGrid = () => {
+			if (gl) return; // WebGL 模式不用采样网格
 			cell = CELL_TIERS[tier]!;
 			nx = Math.ceil(width / cell) + 1;
 			ny = Math.ceil(height / cell) + 1;
@@ -317,10 +361,10 @@
 			dpr = Math.min(window.devicePixelRatio || 1, 2);
 			width = rect.width;
 			height = rect.height;
-		for (const layer of [terrainCanvas, canvas]) {
-			layer.width = Math.max(1, Math.round(width * dpr));
-			layer.height = Math.max(1, Math.round(height * dpr));
-		}
+			for (const layer of gl ? [canvas] : [terrainCanvas, canvas]) {
+				layer.width = Math.max(1, Math.round(width * dpr));
+				layer.height = Math.max(1, Math.round(height * dpr));
+			}
 			unit = Math.min(560, Math.max(260, Math.min(width, height * 1.25)));
 			textH = textBlock ? textBlock.offsetTop + textBlock.offsetHeight : 0;
 			wrap?.style.setProperty("--hero-text-h", `${textH}px`);
@@ -554,7 +598,58 @@
 			}
 		};
 
-		// ── 绘制 ──
+		// ── WebGL 绘制 ──
+		const glRipples: GlRipple[] = [];
+		// 复用的帧描述：每帧只改数值，不新建对象
+		const glFrame: GlFrame = {
+			width: 0,
+			height: 0,
+			dpr: 1,
+			unit: 420,
+			pointerX: 0,
+			pointerY: 0,
+			presence: 0,
+			env: 1,
+			now: 0,
+			terrainEvery: TERRAIN_MS,
+			terrainDirty: true,
+			ink: "",
+			accent: "",
+			blobs,
+			starts,
+			racers,
+			activeCount: 0,
+			selected: 0,
+			ripples: glRipples,
+		};
+		const renderGl = (now: number, env: number) => {
+			if (!gl) return;
+			const f = glFrame;
+			f.width = width;
+			f.height = height;
+			f.dpr = dpr;
+			f.unit = unit;
+			f.pointerX = pointer.x;
+			f.pointerY = pointer.y;
+			f.presence = pointer.presence;
+			f.env = env;
+			f.ink = colorInk;
+			f.accent = colorAccent;
+			f.activeCount = active.length;
+			f.selected = selected;
+			f.now = now;
+			f.terrainEvery = TERRAIN_MS / speed; // 地形缓存的整幅重画间隔，与 Canvas 2D 的地形层同一个节奏
+			f.terrainDirty = terrainStale;
+			terrainStale = false;
+			glRipples.length = 0;
+			for (const r of ripples) {
+				const k = (now - r.t0) / RIPPLE_MS;
+				if (k < 1) glRipples.push({ x: r.x, y: r.y, k });
+			}
+			gl.render(f);
+		};
+
+		// ── Canvas 2D 绘制（回退路径）──
 		const evalField = () => {
 			field.fill(0);
 			for (const b of blobs) {
@@ -780,8 +875,12 @@
 			beginRound();
 			const steps = Math.round(ROUND_S / ITER_DT);
 			for (let k = 0; k < steps; k++) iterate();
-			drawTerrain();
-			draw(0, 1);
+			terrainStale = true; // 静态模式下只有事件会触发重画：每次都整幅重画地形
+			if (gl) renderGl(0, 1);
+			else {
+				drawTerrain();
+				draw(0, 1);
+			}
 		};
 
 		// ── 循环 ──
@@ -805,10 +904,14 @@
 			// 标签页切回来时 dt 会很大：钳住，粒子不会一步飞出去
 			const dt = Math.min(0.05, Math.max(0, elapsed / 1000));
 			last = now;
-			// 限帧：出帧频率不跟着屏幕刷新率走（见 utils/framePacer.ts）。地形每秒只挪几个像素、粒子
-			// 也不快，60 帧/秒上下看不出区别，而高刷屏上跟着刷新率整幅重绘是这块画布最大的开销
-			if (!pacer.tick(now)) return; // 这一帧不出画，时间照常累计到下一帧
+			// Canvas 2D 回退模式才限帧（见 utils/framePacer.ts）：它每帧的开销随线段数与刷新率涨。
+			// WebGL 模式每帧只是填 uniform、发几次绘制，逐帧出画
+			if (!gl && !pacer.tick(now)) return; // 这一帧不出画，时间照常累计到下一帧
 			update(now, dt);
+			if (gl) {
+				renderGl(now, roundEnv());
+				return;
+			}
 			// 地形层到点才重绘；指针在舞台里（势阱与聚光跟着指针走）、或颜色 / 尺寸 / 网格刚变过时
 			// 每次出帧都画。留半毫秒容差：60Hz 下 3 帧是 49.9999ms 还是 50.0001ms 取决于浮点累加，
 			// 差一点就会多等一帧，重绘间隔在 3 帧与 4 帧之间跳
@@ -875,7 +978,7 @@
 			starts[nearest] = { x, y };
 			beginRound();
 			ripples.push({ x, y, t0: performance.now() });
-			if (ripples.length > 4) ripples.shift();
+			if (ripples.length > MAX_RIPPLES) ripples.shift();
 		};
 		const onPointerUp = (e: PointerEvent) => {
 			if (e.pointerType !== "mouse") pointer.inside = false; // 手指抬起即离开
@@ -959,6 +1062,7 @@
 
 		cleanup = () => {
 			stop();
+			gl?.dispose();
 			window.clearTimeout(themeTimer);
 			io.disconnect();
 			ro.disconnect();
