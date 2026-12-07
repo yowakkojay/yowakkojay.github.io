@@ -1,4 +1,7 @@
 <div class="hero-canvas-wrap" aria-hidden="true">
+	{/* 两层画布：下层是地形（纸面方格 + 等高线 + 指针聚光），变化很慢，按固定间隔重绘；
+	   上层是赛跑（起点、轨迹、涟漪），每次出帧都重绘 */}
+	<canvas id="hero-terrain"></canvas>
 	<canvas id="hero-canvas"></canvas>
 	{/* 主题色代理：color/background-color 引用主题变量；切换动画期间 ThemeToggle 用 JS
 	   把变量逐帧插值为 <html> inline style，画布每帧读此代理的计算色（rgb），与整页同拍变色 */}
@@ -42,6 +45,8 @@
 	}
 
 	.hero-canvas-wrap canvas {
+		position: absolute;
+		inset: 0;
 		display: block;
 		width: 100%;
 		height: 100%;
@@ -74,7 +79,12 @@
 	// 它，读者看到的是同一段地形的慢放或快进。
 	//
 	// 纯 Canvas 2D，零依赖。地形是时间的闭式函数（无累积漂移），轨迹是固定容量的环形缓冲
-	// （无内存增长），每帧整幅重绘（无残影堆积），因此可以无限期流畅运行。
+	// （无内存增长），画布每次清空重绘（无残影堆积），因此可以无限期流畅运行。
+	//
+	// 开销控制（无风扇的机器上，这块画布是整页最贵的东西）：
+	//  · 限帧——出帧频率不跟着屏幕刷新率走，稳定在 60 帧/秒上下
+	//  · 分层——地形层每秒只挪几个像素，1× 下每秒重绘 20 次就够；赛跑层每次出帧都重绘
+	//  · 等高线只走各自跨过的格子（见 utils/heroContours.ts），而不是每条线都扫一遍全图
 
 	import {
 		HERO_DEFAULT_OPTIMIZER,
@@ -85,6 +95,15 @@
 		type Vec2,
 	} from "@/data/heroOptimizers";
 	import { isHeroSpeed, readHeroSpeed } from "@/data/heroSettings";
+	import { createFramePacer } from "@/utils/framePacer";
+	import {
+		bucketCells,
+		bucketContourCells,
+		type ContourBounds,
+		type ContourGrid,
+		createContourBuckets,
+		traceContour,
+	} from "@/utils/heroContours";
 
 	// ───────────────────────── 调参区 ─────────────────────────
 	const CELL_TIERS = [5, 8, 12]; // 等高线采样格距（CSS px）；帧耗时超标时自动降档
@@ -112,6 +131,7 @@
 	const RIPPLE_MS = 700; // 点击涟漪时长（真实时间：它是指针反馈，不随倍速缩放）
 	const GHOST_ALPHA = 0.2; // 对照轨迹（未选中的方案）
 	const GHOST_HEAD_ALPHA = 0.45;
+	const TERRAIN_MS = 50; // 地形层的重绘间隔（ms；1× 下每秒 20 次，倍速越快间隔越短）
 
 	const TAU = Math.PI * 2;
 	const BUCKETS = 4; // 高亮轨迹按新旧分几档透明度绘制
@@ -206,10 +226,12 @@
 
 	function init() {
 		cleanup();
+		const terrainCanvas = document.getElementById("hero-terrain") as HTMLCanvasElement | null;
 		const canvas = document.getElementById("hero-canvas") as HTMLCanvasElement | null;
-		if (!canvas) return; // 不在首页
-		const ctx = canvas.getContext("2d");
-		if (!ctx) return;
+		if (!canvas || !terrainCanvas) return; // 不在首页
+		const ctx = canvas.getContext("2d"); // 上层：赛跑
+		const tctx = terrainCanvas.getContext("2d"); // 下层：地形
+		if (!ctx || !tctx) return;
 		const wrap = canvas.parentElement;
 		const textBlock = canvas.closest("section")?.querySelector<HTMLElement>("[data-hero-text]");
 		const header = document.getElementById("main-header");
@@ -228,6 +250,7 @@
 		let themeKey = "";
 		let colorInk = "#888";
 		let colorAccent = "#c2402e";
+		let terrainStale = true; // 地形层待重绘：颜色 / 尺寸 / 网格刚变过，或画布内容不保证还在
 
 		// ── 调色 ──
 		const readColors = () => {
@@ -238,6 +261,7 @@
 			const styles = getComputedStyle(proxy);
 			colorInk = styles.color || colorInk;
 			colorAccent = styles.backgroundColor || colorAccent;
+			terrainStale = true;
 		};
 		readColors();
 
@@ -258,6 +282,8 @@
 			});
 		}
 
+		const levelValues = levels.map((lv) => lv.L);
+
 		// ── 采样网格 ──
 		let tier = 0;
 		let cell = CELL_TIERS[0]!;
@@ -266,6 +292,8 @@
 		let field = new Float32Array(0);
 		let rowMin = new Float32Array(0);
 		let rowMax = new Float32Array(0);
+		let grid: ContourGrid = { field, nx, ny, cell, rowMin, rowMax };
+		let buckets = createContourBuckets(0, 0); // 每条等高线名下的格子：等高线追踪只走这些格子
 
 		const buildGrid = () => {
 			cell = CELL_TIERS[tier]!;
@@ -274,6 +302,9 @@
 			field = new Float32Array(nx * ny);
 			rowMin = new Float32Array(ny);
 			rowMax = new Float32Array(ny);
+			grid = { field, nx, ny, cell, rowMin, rowMax };
+			buckets = createContourBuckets(levels.length, nx * ny);
+			terrainStale = true; // 网格变了，地形层得按新网格重画
 		};
 
 		const starts: Vec2[] = [];
@@ -286,8 +317,10 @@
 			dpr = Math.min(window.devicePixelRatio || 1, 2);
 			width = rect.width;
 			height = rect.height;
-			canvas.width = Math.max(1, Math.round(width * dpr));
-			canvas.height = Math.max(1, Math.round(height * dpr));
+		for (const layer of [terrainCanvas, canvas]) {
+			layer.width = Math.max(1, Math.round(width * dpr));
+			layer.height = Math.max(1, Math.round(height * dpr));
+		}
 			unit = Math.min(560, Math.max(260, Math.min(width, height * 1.25)));
 			textH = textBlock ? textBlock.offsetTop + textBlock.offsetHeight : 0;
 			wrap?.style.setProperty("--hero-text-h", `${textH}px`);
@@ -557,80 +590,6 @@
 			}
 		};
 
-		// marching squares：把场值等于 L 的等值线段追加到当前路径
-		const traceLevel = (L: number, i0: number, i1: number, j0: number, j1: number) => {
-			for (let j = j0; j < j1; j++) {
-				const r0 = j * nx;
-				const r1 = r0 + nx;
-				if (L <= Math.min(rowMin[j]!, rowMin[j + 1]!) || L >= Math.max(rowMax[j]!, rowMax[j + 1]!)) {
-					continue; // 整行都在同一侧
-				}
-				const y = j * cell;
-				for (let i = i0; i < i1; i++) {
-					const a = field[r0 + i]!;
-					const b = field[r0 + i + 1]!;
-					const c = field[r1 + i + 1]!;
-					const d = field[r1 + i]!;
-					const idx = (a > L ? 8 : 0) | (b > L ? 4 : 0) | (c > L ? 2 : 0) | (d > L ? 1 : 0);
-					if (idx === 0 || idx === 15) continue;
-					const x = i * cell;
-					// 四条边上的线性插值点
-					const tx = x + ((L - a) / (b - a)) * cell; // 上
-					const ry = y + ((L - b) / (c - b)) * cell; // 右
-					const bx = x + ((L - d) / (c - d)) * cell; // 下
-					const ly = y + ((L - a) / (d - a)) * cell; // 左
-					switch (idx) {
-						case 1:
-						case 14:
-							ctx.moveTo(x, ly);
-							ctx.lineTo(bx, y + cell);
-							break;
-						case 2:
-						case 13:
-							ctx.moveTo(bx, y + cell);
-							ctx.lineTo(x + cell, ry);
-							break;
-						case 3:
-						case 12:
-							ctx.moveTo(x, ly);
-							ctx.lineTo(x + cell, ry);
-							break;
-						case 4:
-						case 11:
-							ctx.moveTo(tx, y);
-							ctx.lineTo(x + cell, ry);
-							break;
-						case 6:
-						case 9:
-							ctx.moveTo(tx, y);
-							ctx.lineTo(bx, y + cell);
-							break;
-						case 7:
-						case 8:
-							ctx.moveTo(tx, y);
-							ctx.lineTo(x, ly);
-							break;
-						default: {
-							// 5 / 10：鞍点格，用中心值决定哪一对角连通
-							const joined = (a + b + c + d) / 4 > L;
-							const isolateTR = idx === 5 ? !joined : joined;
-							if (isolateTR) {
-								ctx.moveTo(tx, y);
-								ctx.lineTo(x + cell, ry);
-								ctx.moveTo(x, ly);
-								ctx.lineTo(bx, y + cell);
-							} else {
-								ctx.moveTo(tx, y);
-								ctx.lineTo(x, ly);
-								ctx.moveTo(bx, y + cell);
-								ctx.lineTo(x + cell, ry);
-							}
-						}
-					}
-				}
-			}
-		};
-
 		const tracePath = (r: Racer) => {
 			ctx.beginPath();
 			for (let k = 0; k < r.n; k++) {
@@ -708,63 +667,78 @@
 			ctx.fill();
 		};
 
-		const draw = (now: number, env: number) => {
-			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-			ctx.clearRect(0, 0, width, height);
-			ctx.lineCap = "round";
-			ctx.lineJoin = "round";
+		// 地形层：纸面方格 → 等高线 → 指针聚光。地形每秒只挪几个像素，不必跟着出帧频率重绘
+		const drawTerrain = () => {
+			tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+			tctx.clearRect(0, 0, width, height);
+			tctx.lineCap = "round";
+			tctx.lineJoin = "round";
 
 			// 1) 纸面方格：以画布中心对齐，静止不动，是"实验笔记本"的纸
-			ctx.strokeStyle = colorInk;
-			ctx.lineWidth = 1;
-			ctx.globalAlpha = PAPER_ALPHA;
-			ctx.beginPath();
+			tctx.strokeStyle = colorInk;
+			tctx.lineWidth = 1;
+			tctx.globalAlpha = PAPER_ALPHA;
+			tctx.beginPath();
 			const gx = Math.round(width / 2) % PAPER_STEP;
 			const gy = Math.round(height / 2) % PAPER_STEP;
 			for (let x = gx + 0.5; x < width; x += PAPER_STEP) {
-				ctx.moveTo(x, 0);
-				ctx.lineTo(x, height);
+				tctx.moveTo(x, 0);
+				tctx.lineTo(x, height);
 			}
 			for (let y = gy + 0.5; y < height; y += PAPER_STEP) {
-				ctx.moveTo(0, y);
-				ctx.lineTo(width, y);
+				tctx.moveTo(0, y);
+				tctx.lineTo(width, y);
 			}
-			ctx.stroke();
+			tctx.stroke();
 
-			// 2) 等高线
+			// 2) 等高线：先把格子归到各自跨过的等高线名下，再逐条描
 			evalField();
-			ctx.strokeStyle = colorInk;
-			for (const lv of levels) {
-				ctx.lineWidth = lv.index ? 1.2 : 1;
-				ctx.globalAlpha = lv.alpha;
-				ctx.beginPath();
-				traceLevel(lv.L, 0, nx - 1, 0, ny - 1);
-				ctx.stroke();
+			bucketContourCells(grid, levelValues, buckets);
+			tctx.strokeStyle = colorInk;
+			for (let k = 0; k < levels.length; k++) {
+				const lv = levels[k]!;
+				tctx.lineWidth = lv.index ? 1.2 : 1;
+				tctx.globalAlpha = lv.alpha;
+				tctx.beginPath();
+				traceContour(tctx, grid, lv.L, bucketCells(buckets, k));
+				tctx.stroke();
 			}
 
 			// 3) 指针聚光：只重描指针周围的线段，用径向渐变染成 accent
 			const p = pointer.presence;
 			if (p > 0.01) {
 				const R = SPOT_RADIUS * unit;
-				const i0 = Math.max(0, Math.floor((pointer.x - R) / cell));
-				const i1 = Math.min(nx - 1, Math.ceil((pointer.x + R) / cell));
-				const j0 = Math.max(0, Math.floor((pointer.y - R) / cell));
-				const j1 = Math.min(ny - 1, Math.ceil((pointer.y + R) / cell));
-				const spot = ctx.createRadialGradient(pointer.x, pointer.y, 0, pointer.x, pointer.y, R);
+				const area: ContourBounds = {
+					i0: Math.max(0, Math.floor((pointer.x - R) / cell)),
+					i1: Math.min(nx - 1, Math.ceil((pointer.x + R) / cell)),
+					j0: Math.max(0, Math.floor((pointer.y - R) / cell)),
+					j1: Math.min(ny - 1, Math.ceil((pointer.y + R) / cell)),
+				};
+				const spot = tctx.createRadialGradient(pointer.x, pointer.y, 0, pointer.x, pointer.y, R);
 				spot.addColorStop(0, withAlpha(colorAccent, 0.55 * p));
 				spot.addColorStop(0.35, withAlpha(colorAccent, 0.26 * p));
 				spot.addColorStop(1, withAlpha(colorAccent, 0));
-				ctx.strokeStyle = spot;
-				ctx.globalAlpha = 1;
-				for (const lv of levels) {
-					ctx.lineWidth = lv.index ? 1.2 : 1;
-					ctx.beginPath();
-					traceLevel(lv.L, i0, i1, j0, j1);
-					ctx.stroke();
+				tctx.strokeStyle = spot;
+				tctx.globalAlpha = 1;
+				for (let k = 0; k < levels.length; k++) {
+					const lv = levels[k]!;
+					tctx.lineWidth = lv.index ? 1.2 : 1;
+					tctx.beginPath();
+					traceContour(tctx, grid, lv.L, bucketCells(buckets, k), area);
+					tctx.stroke();
 				}
 			}
+			tctx.globalAlpha = 1;
+		};
 
-			// 4) 赛跑：起点标记 → 对照轨迹 → 选中的方案
+		// 赛跑层：起点标记 → 对照轨迹 → 选中的方案 → 涟漪。每次出帧整层重绘
+		const draw = (now: number, env: number) => {
+			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+			ctx.clearRect(0, 0, width, height);
+			ctx.lineCap = "round";
+			ctx.lineJoin = "round";
+
+			// 1) 赛跑：起点标记 → 对照轨迹 → 选中的方案
 			ctx.strokeStyle = colorInk;
 			ctx.lineWidth = 1;
 			ctx.globalAlpha = env * 0.4;
@@ -781,7 +755,7 @@
 				if (r.opt === HERO_OPTIMIZERS[selected]) drawSelected(r, env);
 			}
 
-			// 5) 点击涟漪
+			// 2) 点击涟漪
 			for (const r of ripples) {
 				const k = (now - r.t0) / RIPPLE_MS;
 				if (k >= 1) continue;
@@ -806,12 +780,15 @@
 			beginRound();
 			const steps = Math.round(ROUND_S / ITER_DT);
 			for (let k = 0; k < steps; k++) iterate();
+			drawTerrain();
 			draw(0, 1);
 		};
 
 		// ── 循环 ──
-		let ema = 2; // 帧耗时（ms）指数移动平均
+		let terrainEma = 2; // 地形层单次重绘的耗时（ms）指数移动平均
 		let slow = 0;
+		const pacer = createFramePacer(); // 限帧：按刷新率决定哪些动画帧出画
+		let terrainAt = 0; // 上一次重绘地形层的时刻
 		const frame = (now: number) => {
 			if (!running) return;
 			raf = requestAnimationFrame(frame);
@@ -824,30 +801,44 @@
 			) {
 				readColors();
 			}
-			const t0 = performance.now();
+			const elapsed = now - last;
 			// 标签页切回来时 dt 会很大：钳住，粒子不会一步飞出去
-			const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+			const dt = Math.min(0.05, Math.max(0, elapsed / 1000));
 			last = now;
+			// 限帧：出帧频率不跟着屏幕刷新率走（见 utils/framePacer.ts）。地形每秒只挪几个像素、粒子
+			// 也不快，60 帧/秒上下看不出区别，而高刷屏上跟着刷新率整幅重绘是这块画布最大的开销
+			if (!pacer.tick(now)) return; // 这一帧不出画，时间照常累计到下一帧
 			update(now, dt);
-			draw(now, roundEnv());
-			// 自适应降档：持续超预算就放粗采样网格（只降不升，避免来回抖动）
-			ema = ema * 0.9 + (performance.now() - t0) * 0.1;
-			if (ema > 6 && tier < CELL_TIERS.length - 1) {
-				if (++slow > 90) {
-					tier++;
+			// 地形层到点才重绘；指针在舞台里（势阱与聚光跟着指针走）、或颜色 / 尺寸 / 网格刚变过时
+			// 每次出帧都画。留半毫秒容差：60Hz 下 3 帧是 49.9999ms 还是 50.0001ms 取决于浮点累加，
+			// 差一点就会多等一帧，重绘间隔在 3 帧与 4 帧之间跳
+			if (terrainStale || pointer.presence > 0 || now - terrainAt >= TERRAIN_MS / speed - 0.5) {
+				const t0 = performance.now();
+				drawTerrain();
+				terrainAt = now;
+				terrainStale = false;
+				// 自适应降档：地形重绘持续超预算就放粗采样网格（只降不升，避免来回抖动）。只量地形层——
+				// 降档降的是它的开销；按"每 30 次重绘"计数，1× 下约合 1.5 秒
+				terrainEma = terrainEma * 0.7 + (performance.now() - t0) * 0.3;
+				if (terrainEma > 6 && tier < CELL_TIERS.length - 1) {
+					if (++slow > 30) {
+						tier++;
+						slow = 0;
+						terrainEma = 3;
+						buildGrid();
+					}
+				} else {
 					slow = 0;
-					ema = 3;
-					buildGrid();
 				}
-			} else {
-				slow = 0;
 			}
+			draw(now, roundEnv());
 		};
 
 		const start = () => {
 			if (!running && inView && !document.hidden && !reducedMotion.matches) {
 				running = true;
 				last = performance.now();
+				terrainStale = true; // 停过一阵（切后台 / 滚出视口），画布内容不保证还在
 				raf = requestAnimationFrame(frame);
 			}
 		};

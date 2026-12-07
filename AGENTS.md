@@ -14,6 +14,6 @@
 - 开发：`npm run dev`
 - 校验：`npm run check`（astro check + biome check）
 - 构建：`npm run build`（astro build + pagefind 索引）
-- 测试：`npm test`（日期、发布规则和链接检查器）
+- 测试：`npm test`（日期、发布规则、链接检查器、Hero 等高线追踪与出帧节流）
 - 构建后自动执行站内链接与锚点检查；单独执行：`npm run check:links`
 - 创建草稿：`npm run new:post -- slug "标题"` / `npm run new:note -- slug "标题"`
