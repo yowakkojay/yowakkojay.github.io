@@ -1,6 +1,5 @@
 <div class="hero-canvas-wrap" aria-hidden="true">
 	<canvas id="hero-canvas"></canvas>
-	<div class="hero-canvas-fade"></div>
 	{/* 主题色代理：color/background-color 引用主题变量；切换动画期间 ThemeToggle 用 JS
 	   把变量逐帧插值为 <html> inline style，画布每帧读此代理的计算色（rgb），与整页同拍变色 */}
 	<span id="hero-theme-proxy"></span>
@@ -13,6 +12,15 @@
 		overflow: hidden;
 		/* 装饰性背景，不拦截文字选择与链接点击 */
 		pointer-events: none;
+		/* 四边渐隐，融入纸面：上下各留一段无图区，避免线条贴边被硬切 */
+		-webkit-mask-image:
+			linear-gradient(to bottom, transparent 0%, #000 12%, #000 76%, transparent 100%),
+			linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%);
+		-webkit-mask-composite: source-in;
+		mask-image:
+			linear-gradient(to bottom, transparent 0%, #000 12%, #000 76%, transparent 100%),
+			linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%);
+		mask-composite: intersect;
 	}
 
 	.hero-canvas-wrap canvas {
@@ -30,52 +38,139 @@
 		color: var(--color-global-text);
 		background-color: var(--color-accent);
 	}
-
-	/* 上下边缘渐隐，融入页面背景 */
-	.hero-canvas-fade {
-		position: absolute;
-		inset: 0;
-		background: linear-gradient(
-			to bottom,
-			var(--color-global-bg) 0%,
-			transparent 20%,
-			transparent 55%,
-			var(--color-global-bg) 96%
-		);
-	}
 </style>
 
 <script>
-	// 首页 Hero 动态网格背景。灵感来自 Georgia Tech《Interactive Linear Algebra》封面
-	// （点阵随连续变化的二维线性变换形变、圆被拉成椭圆），这里用纯 Canvas 2D 轻量实现，零依赖。
+	// 首页 Hero 动态背景：一张"活的损失地形图"（loss landscape）——深度学习里最有代表性的
+	// 数学意象，也是这本实验笔记本的扉页版画。
+	//
+	//  · 地形：若干缓慢游走的钟形峰/谷核（紧支撑，(1 − r²/R²)³）叠加成标量场 L(θ)，
+	//          marching squares 逐帧提取等高线
+	//  · 优化器：三个带动量的梯度下降粒子沿 −∇L 滚进谷底，身后留下逐步迭代的轨迹点
+	//  · 鼠标：指针所在处塌出一个势阱（等高线朝指针弯曲并染上 accent，粒子被吸进去），
+	//          点击空白处让一个粒子从该点重新开始下降
+	//
+	// 纯 Canvas 2D，零依赖。地形是时间的闭式函数（无累积漂移），轨迹是固定容量的环形缓冲
+	// （无内存增长），每帧整幅重绘（无残影堆积），因此可以无限期流畅运行。
 
-	interface Mat {
-		a: number;
-		b: number;
-		c: number;
-		d: number;
+	// ───────────────────────── 调参区 ─────────────────────────
+	const CELL_TIERS = [5, 8, 12]; // 等高线采样格距（CSS px）；帧耗时超标时自动降档
+	const KERNEL_REACH = 2.6; // 峰/谷核的支撑半径（× sigma）；核在边界处值与一二阶导都为 0
+	const LEVEL_MIN = -3.2; // 等高线取值范围与步长
+	const LEVEL_MAX = 1.2;
+	const LEVEL_STEP = 0.2;
+	const INDEX_EVERY = 4; // 每 4 条等高线加粗一条（计曲线）
+	const PAPER_STEP = 40; // 纸面方格间距
+	const PAPER_ALPHA = 0.045;
+	const LINE_ALPHA = 0.11;
+	const INDEX_ALPHA = 0.2;
+	const WELL_AMP = -1.5; // 指针势阱深度（负 = 极小值）
+	const WELL_SIGMA = 0.19; // 指针势阱半径（× unit）
+	const SPOT_RADIUS = 0.62; // 指针聚光半径（× unit）
+	const AGENT_ETAS = [0.62, 1, 1.5]; // 三个粒子的学习率倍率：收敛快慢、过冲程度各不相同
+	const AGENT_ETA = 1.15e5; // 基准学习率（px² · s⁻¹，随 unit² 缩放）
+	const FRICTION_TAU = 0.32; // 动量衰减时间常数（s）
+	const MAX_SPEED = 300; // px/s
+	const SEPARATION = 22; // 粒子互斥半径（px）：一起落进同一个谷时不会完全重叠成一个光点
+	const SEPARATION_PUSH = 1.4e-3; // 互斥强度（梯度单位）
+	const TRAIL_MAX = 150; // 每条轨迹保留的迭代点数
+	const STEP_MS = 130; // 记录一个迭代点的时间间隔
+	const LIFE_MIN = 9_000; // 粒子寿命（ms），到期后在高地重新出发
+	const LIFE_SPAN = 7_000;
+	const RIPPLE_MS = 700;
+
+	const TAU = Math.PI * 2;
+	const BUCKETS = 4; // 轨迹按新旧分几档透明度绘制
+
+	interface Blob {
+		u: number;
+		v: number;
+		amp: number;
+		sigma: number;
+		ru: number;
+		rv: number;
+		wu: number;
+		wv: number;
+		pu: number;
+		pv: number;
+		wa: number;
+		pa: number;
+		// 每帧写入
+		cx: number;
+		cy: number;
+		ampNow: number;
+		reach: number; // 支撑半径 R
+		invR2: number; // 1 / R²
 	}
+
+	interface Agent {
+		x: number;
+		y: number;
+		vx: number;
+		vy: number;
+		eta: number;
+		born: number;
+		life: number;
+		tx: Float32Array;
+		ty: Float32Array;
+		head: number;
+		n: number;
+		lastStep: number;
+	}
+
+	interface Level {
+		L: number;
+		index: boolean;
+		alpha: number;
+	}
+
+	interface Ripple {
+		x: number;
+		y: number;
+		t0: number;
+	}
+
+	// 地形骨架（归一化坐标）：谷（负）与峰（正）交错，保证画面上同时有若干组嵌套等高线
+	const BLOB_LAYOUT: ReadonlyArray<readonly [u: number, v: number, amp: number, sigma: number]> = [
+		[0.14, 0.5, -1.0, 0.26],
+		[0.33, 0.86, 0.7, 0.22],
+		[0.3, 0.14, 0.55, 0.2],
+		[0.52, 0.42, -1.1, 0.28],
+		[0.7, 0.82, 0.8, 0.24],
+		[0.79, 0.2, -0.8, 0.22],
+		[0.95, 0.6, 0.6, 0.2],
+		[0.56, 1.02, -0.6, 0.2],
+		[0.01, 0.92, 0.5, 0.18],
+		[0.43, 0.66, -0.5, 0.16],
+	];
+
+	const makeBlob = (u: number, v: number, amp: number, sigma: number): Blob => ({
+		u,
+		v,
+		amp,
+		sigma,
+		ru: 0.07 + Math.random() * 0.07,
+		rv: 0.07 + Math.random() * 0.07,
+		wu: (0.12 + Math.random() * 0.16) * (Math.random() < 0.5 ? -1 : 1),
+		wv: (0.12 + Math.random() * 0.16) * (Math.random() < 0.5 ? -1 : 1),
+		pu: Math.random() * TAU,
+		pv: Math.random() * TAU,
+		wa: 0.2 + Math.random() * 0.25,
+		pa: Math.random() * TAU,
+		cx: 0,
+		cy: 0,
+		ampNow: 0,
+		reach: 0,
+		invR2: 0,
+	});
+
+	// 计算色 → 带透明度的颜色（rgb()/oklab()/oklch()/color() 统一追加 `/ alpha`）
+	const withAlpha = (color: string, alpha: number) => {
+		const m = color.match(/^([a-z]+)\((.*)\)$/i);
+		return m ? `${m[1]}(${m[2]!.replace(/,/g, " ")} / ${alpha})` : color;
+	};
 
 	let cleanup: () => void = () => {};
-
-	function randomMatrix(): Mat {
-		const theta = ((Math.random() * 2 - 1) * Math.PI) / 3;
-		const sx = 0.75 + Math.random() * 0.6;
-		const sy = 0.75 + Math.random() * 0.6;
-		const shear = (Math.random() * 2 - 1) * 0.35;
-		const cos = Math.cos(theta);
-		const sin = Math.sin(theta);
-		// R(θ) · [sx shear; 0 sy]
-		return {
-			a: cos * sx,
-			b: cos * shear - sin * sy,
-			c: sin * sx,
-			d: sin * shear + cos * sy,
-		};
-	}
-
-	const lerp = (x: number, y: number, t: number) => x + (y - x) * t;
-	const smoothstep = (t: number) => t * t * (3 - 2 * t);
 
 	function init() {
 		cleanup();
@@ -84,38 +179,66 @@
 		const ctx = canvas.getContext("2d");
 		if (!ctx) return;
 
-		const COLS = 16;
-		const ROWS = 9;
-		const MORPH_MS = 4200;
-
 		let width = 0;
 		let height = 0;
+		let unit = 420; // 地形尺度：所有高斯半径都按它缩放
 		let dpr = 1;
 		let raf = 0;
 		let running = false;
 		let inView = true;
+		let last = 0;
 		const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 		let themeTimer: number | undefined;
 		let themeKey = "";
-		let colorGrid = "#888";
+		let colorInk = "#888";
 		let colorAccent = "#c2402e";
 
-		let matFrom = randomMatrix();
-		let matTo = randomMatrix();
-		let morphStart = performance.now();
-
-		const mouse = { x: Number.NaN, y: Number.NaN };
-
+		// ── 调色 ──
 		const readColors = () => {
 			themeKey = document.documentElement.getAttribute("data-theme") ?? "";
 			// 从代理元素读计算色：主题切换窗口期内变量被 JS 逐帧插值，它的计算色随之渐变
 			const proxy = document.getElementById("hero-theme-proxy");
 			if (!proxy) return;
 			const styles = getComputedStyle(proxy);
-			colorGrid = styles.color || colorGrid;
+			colorInk = styles.color || colorInk;
 			colorAccent = styles.backgroundColor || colorAccent;
 		};
 		readColors();
+
+		// ── 地形 ──
+		const blobs: Blob[] = BLOB_LAYOUT.map(([u, v, amp, sigma]) => makeBlob(u, v, amp, sigma));
+		const well = makeBlob(0, 0, WELL_AMP, WELL_SIGMA); // 指针势阱：数组末位
+		blobs.push(well);
+
+		const levels: Level[] = [];
+		for (let k = 0, L = LEVEL_MIN; L <= LEVEL_MAX + 1e-9; k++, L += LEVEL_STEP) {
+			const index = k % INDEX_EVERY === 0;
+			// 越靠近谷底越实（优化器要去的地方），山峰处退成背景
+			const depth = Math.min(1, Math.max(0, (1.1 - L) / 2.5));
+			levels.push({
+				L,
+				index,
+				alpha: (index ? INDEX_ALPHA : LINE_ALPHA) * (0.62 + 0.5 * depth),
+			});
+		}
+
+		// ── 采样网格 ──
+		let tier = 0;
+		let cell = CELL_TIERS[0]!;
+		let nx = 0;
+		let ny = 0;
+		let field = new Float32Array(0);
+		let rowMin = new Float32Array(0);
+		let rowMax = new Float32Array(0);
+
+		const buildGrid = () => {
+			cell = CELL_TIERS[tier]!;
+			nx = Math.ceil(width / cell) + 1;
+			ny = Math.ceil(height / cell) + 1;
+			field = new Float32Array(nx * ny);
+			rowMin = new Float32Array(ny);
+			rowMax = new Float32Array(ny);
+		};
 
 		const resize = () => {
 			const rect = canvas.getBoundingClientRect();
@@ -124,117 +247,462 @@
 			height = rect.height;
 			canvas.width = Math.max(1, Math.round(width * dpr));
 			canvas.height = Math.max(1, Math.round(height * dpr));
+			unit = Math.min(560, Math.max(260, Math.min(width, height * 1.25)));
+			buildGrid();
 		};
 		resize();
 
-		const warp = (px: number, py: number, m: Mat, t: number): [number, number] => {
-			let x = m.a * px + m.b * py;
-			let y = m.c * px + m.d * py;
-			// 轻微波动，让网格"活"起来
-			x += 0.06 * Math.sin(2.2 * py + t * 0.7);
-			y += 0.06 * Math.cos(2.2 * px + t * 0.55);
-			// 鼠标扰动（归一化坐标系内的排斥泡）
-			if (Number.isFinite(mouse.x)) {
-				const dx = x - mouse.x;
-				const dy = y - mouse.y;
-				const dist = Math.hypot(dx, dy);
-				const R = 0.55;
-				if (dist < R && dist > 1e-4) {
-					const f = ((R - dist) / R) ** 2 * 0.35;
-					x += (dx / dist) * f;
-					y += (dy / dist) * f;
+		// ── 指针 ──
+		const pointer = {
+			x: 0,
+			y: 0,
+			tx: 0,
+			ty: 0,
+			cx: 0,
+			cy: 0,
+			inside: false,
+			seen: false,
+			dirty: false,
+			presence: 0,
+		};
+
+		// ── 优化器 ──
+		const agents: Agent[] = AGENT_ETAS.map((k) => ({
+			x: 0,
+			y: 0,
+			vx: 0,
+			vy: 0,
+			eta: k,
+			born: 0,
+			life: LIFE_MIN,
+			tx: new Float32Array(TRAIL_MAX),
+			ty: new Float32Array(TRAIL_MAX),
+			head: 0,
+			n: 0,
+			lastStep: 0,
+		}));
+		const ripples: Ripple[] = [];
+
+		const layoutBlobs = (t: number) => {
+			for (const b of blobs) {
+				b.cx = b.u * width + Math.cos(b.wu * t + b.pu) * b.ru * unit;
+				b.cy = b.v * height + Math.sin(b.wv * t + b.pv) * b.rv * unit;
+				b.ampNow = b.amp * (0.86 + 0.14 * Math.sin(b.wa * t + b.pa));
+			}
+			well.cx = pointer.x;
+			well.cy = pointer.y;
+			well.ampNow = WELL_AMP * pointer.presence;
+			for (const b of blobs) {
+				b.reach = b.sigma * unit * KERNEL_REACH;
+				b.invR2 = 1 / (b.reach * b.reach);
+			}
+		};
+
+		const fieldAt = (x: number, y: number) => {
+			let f = 0;
+			for (const b of blobs) {
+				if (b.ampNow === 0) continue;
+				const dx = x - b.cx;
+				const dy = y - b.cy;
+				const q = 1 - (dx * dx + dy * dy) * b.invR2;
+				if (q > 0) f += b.ampNow * q * q * q;
+			}
+			return f;
+		};
+
+		const pushTrail = (a: Agent, x: number, y: number) => {
+			if (a.n < TRAIL_MAX) {
+				const idx = (a.head + a.n) % TRAIL_MAX;
+				a.tx[idx] = x;
+				a.ty[idx] = y;
+				a.n++;
+			} else {
+				a.tx[a.head] = x;
+				a.ty[a.head] = y;
+				a.head = (a.head + 1) % TRAIL_MAX;
+			}
+		};
+
+		const spawn = (a: Agent, x: number, y: number, now: number) => {
+			const ang = Math.random() * TAU;
+			a.x = x;
+			a.y = y;
+			a.vx = Math.cos(ang) * 24;
+			a.vy = Math.sin(ang) * 24;
+			a.born = now;
+			a.life = LIFE_MIN + Math.random() * LIFE_SPAN;
+			a.head = 0;
+			a.n = 0;
+			a.lastStep = now;
+			a.eta = AGENT_ETA * AGENT_ETAS[agents.indexOf(a)]! * (unit / 525) ** 2;
+			pushTrail(a, x, y);
+		};
+
+		const crowded = (x: number, y: number, self: Agent) => {
+			const min = 0.3 * unit;
+			for (const o of agents) {
+				if (o !== self && Math.hypot(o.x - x, o.y - y) < min) return true;
+			}
+			return false;
+		};
+
+		// 在若干随机点里挑地势最高的一处出发：路径最长，滚落最明显；
+		// 同时避开其他粒子，免得三个都挤进同一个谷
+		const spawnHigh = (a: Agent, now: number) => {
+			let best = Number.NEGATIVE_INFINITY;
+			let bx = width / 2;
+			let by = height / 2;
+			for (let k = 0; k < 14; k++) {
+				const x = (0.06 + Math.random() * 0.88) * width;
+				const y = (0.12 + Math.random() * 0.76) * height;
+				const f = fieldAt(x, y) - (crowded(x, y, a) ? 10 : 0);
+				if (f > best) {
+					best = f;
+					bx = x;
+					by = y;
 				}
 			}
-			return [x, y];
+			spawn(a, bx, by, now);
+		};
+
+		const spawnAt = (x: number, y: number, now: number) => {
+			let pick = agents[0]!;
+			for (const a of agents) {
+				if (a.born + a.life - now < pick.born + pick.life - now) pick = a;
+			}
+			spawn(pick, x, y, now);
+			ripples.push({ x, y, t0: now });
+			if (ripples.length > 4) ripples.shift();
+		};
+
+		// 带动量的梯度下降：v ← v·e^(−dt/τ) − η∇L·dt
+		const stepAgent = (a: Agent, dt: number, now: number) => {
+			let gx = 0;
+			let gy = 0;
+			for (const b of blobs) {
+				if (b.ampNow === 0) continue;
+				const dx = a.x - b.cx;
+				const dy = a.y - b.cy;
+				const q = 1 - (dx * dx + dy * dy) * b.invR2;
+				if (q <= 0) continue;
+				const e = b.ampNow * q * q * 6 * b.invR2;
+				gx -= dx * e;
+				gy -= dy * e;
+			}
+			// 粒子之间的一点互斥（相当于加了一项正则），避免三者叠在一起
+			for (const o of agents) {
+				if (o === a) continue;
+				const dx = a.x - o.x;
+				const dy = a.y - o.y;
+				const d = Math.hypot(dx, dy);
+				if (d >= SEPARATION || d < 1e-3) continue;
+				const push = (SEPARATION_PUSH * (1 - d / SEPARATION) ** 2) / d;
+				gx -= dx * push;
+				gy -= dy * push;
+			}
+			const damp = Math.exp(-dt / FRICTION_TAU);
+			a.vx = a.vx * damp - a.eta * gx * dt;
+			a.vy = a.vy * damp - a.eta * gy * dt;
+			const speed = Math.hypot(a.vx, a.vy);
+			if (speed > MAX_SPEED) {
+				a.vx *= MAX_SPEED / speed;
+				a.vy *= MAX_SPEED / speed;
+			}
+			a.x += a.vx * dt;
+			a.y += a.vy * dt;
+			if (now - a.lastStep >= STEP_MS) {
+				a.lastStep = now;
+				pushTrail(a, a.x, a.y);
+			}
+		};
+
+		const update = (now: number, dt: number) => {
+			// 指针：只有指针动过的帧才读一次布局，避免热路径上的强制同步布局
+			if (pointer.dirty) {
+				pointer.dirty = false;
+				const rect = canvas.getBoundingClientRect();
+				const x = pointer.cx - rect.left;
+				const y = pointer.cy - rect.top;
+				pointer.inside = x >= 0 && y >= 0 && x <= rect.width && y <= rect.height;
+				if (pointer.inside) {
+					pointer.tx = x;
+					pointer.ty = y;
+					if (!pointer.seen) {
+						pointer.seen = true;
+						pointer.x = x;
+						pointer.y = y;
+					}
+				}
+			}
+			const target = pointer.inside ? 1 : 0;
+			const tau = target > pointer.presence ? 0.2 : 0.45; // 出现快、消散慢
+			pointer.presence += (target - pointer.presence) * (1 - Math.exp(-dt / tau));
+			if (target === 0 && pointer.presence < 0.002) pointer.presence = 0;
+			const follow = 1 - Math.exp(-dt / 0.085); // 势阱略微滞后于指针，像有质量
+			pointer.x += (pointer.tx - pointer.x) * follow;
+			pointer.y += (pointer.ty - pointer.y) * follow;
+
+			layoutBlobs(now / 1000);
+			for (const a of agents) {
+				if (now - a.born > a.life) spawnHigh(a, now);
+				stepAgent(a, dt, now);
+			}
+			for (let i = ripples.length - 1; i >= 0; i--) {
+				if (now - ripples[i]!.t0 > RIPPLE_MS) ripples.splice(i, 1);
+			}
+		};
+
+		// ── 绘制 ──
+		const evalField = () => {
+			field.fill(0);
+			for (const b of blobs) {
+				if (b.ampNow === 0) continue;
+				const i0 = Math.max(0, Math.ceil((b.cx - b.reach) / cell));
+				const i1 = Math.min(nx - 1, Math.floor((b.cx + b.reach) / cell));
+				const j0 = Math.max(0, Math.ceil((b.cy - b.reach) / cell));
+				const j1 = Math.min(ny - 1, Math.floor((b.cy + b.reach) / cell));
+				const k = b.invR2;
+				const amp = b.ampNow;
+				for (let j = j0; j <= j1; j++) {
+					const dy = j * cell - b.cy;
+					const dy2 = dy * dy;
+					const row = j * nx;
+					for (let i = i0; i <= i1; i++) {
+						const dx = i * cell - b.cx;
+						const q = 1 - (dx * dx + dy2) * k;
+						if (q > 0) field[row + i]! += amp * q * q * q;
+					}
+				}
+			}
+			for (let j = 0; j < ny; j++) {
+				let mn = Number.POSITIVE_INFINITY;
+				let mx = Number.NEGATIVE_INFINITY;
+				const row = j * nx;
+				for (let i = 0; i < nx; i++) {
+					const v = field[row + i]!;
+					if (v < mn) mn = v;
+					if (v > mx) mx = v;
+				}
+				rowMin[j] = mn;
+				rowMax[j] = mx;
+			}
+		};
+
+		// marching squares：把场值等于 L 的等值线段追加到当前路径
+		const traceLevel = (L: number, i0: number, i1: number, j0: number, j1: number) => {
+			for (let j = j0; j < j1; j++) {
+				const r0 = j * nx;
+				const r1 = r0 + nx;
+				if (L <= Math.min(rowMin[j]!, rowMin[j + 1]!) || L >= Math.max(rowMax[j]!, rowMax[j + 1]!)) {
+					continue; // 整行都在同一侧
+				}
+				const y = j * cell;
+				for (let i = i0; i < i1; i++) {
+					const a = field[r0 + i]!;
+					const b = field[r0 + i + 1]!;
+					const c = field[r1 + i + 1]!;
+					const d = field[r1 + i]!;
+					const idx = (a > L ? 8 : 0) | (b > L ? 4 : 0) | (c > L ? 2 : 0) | (d > L ? 1 : 0);
+					if (idx === 0 || idx === 15) continue;
+					const x = i * cell;
+					// 四条边上的线性插值点
+					const tx = x + ((L - a) / (b - a)) * cell; // 上
+					const ry = y + ((L - b) / (c - b)) * cell; // 右
+					const bx = x + ((L - d) / (c - d)) * cell; // 下
+					const ly = y + ((L - a) / (d - a)) * cell; // 左
+					switch (idx) {
+						case 1:
+						case 14:
+							ctx.moveTo(x, ly);
+							ctx.lineTo(bx, y + cell);
+							break;
+						case 2:
+						case 13:
+							ctx.moveTo(bx, y + cell);
+							ctx.lineTo(x + cell, ry);
+							break;
+						case 3:
+						case 12:
+							ctx.moveTo(x, ly);
+							ctx.lineTo(x + cell, ry);
+							break;
+						case 4:
+						case 11:
+							ctx.moveTo(tx, y);
+							ctx.lineTo(x + cell, ry);
+							break;
+						case 6:
+						case 9:
+							ctx.moveTo(tx, y);
+							ctx.lineTo(bx, y + cell);
+							break;
+						case 7:
+						case 8:
+							ctx.moveTo(tx, y);
+							ctx.lineTo(x, ly);
+							break;
+						default: {
+							// 5 / 10：鞍点格，用中心值决定哪一对角连通
+							const joined = (a + b + c + d) / 4 > L;
+							const isolateTR = idx === 5 ? !joined : joined;
+							if (isolateTR) {
+								ctx.moveTo(tx, y);
+								ctx.lineTo(x + cell, ry);
+								ctx.moveTo(x, ly);
+								ctx.lineTo(bx, y + cell);
+							} else {
+								ctx.moveTo(tx, y);
+								ctx.lineTo(x, ly);
+								ctx.moveTo(bx, y + cell);
+								ctx.lineTo(x + cell, ry);
+							}
+						}
+					}
+				}
+			}
+		};
+
+		const drawAgent = (a: Agent, now: number) => {
+			const env =
+				Math.min(1, (now - a.born) / 600) * Math.min(1, (a.born + a.life - now) / 1800);
+			if (env <= 0) return;
+			ctx.strokeStyle = colorAccent;
+			ctx.fillStyle = colorAccent;
+			const n = a.n;
+			for (let b = 0; b < BUCKETS; b++) {
+				const k0 = Math.floor((b * (n - 1)) / BUCKETS);
+				const k1 = Math.floor(((b + 1) * (n - 1)) / BUCKETS);
+				if (k1 < k0 || (n < 2 && b < BUCKETS - 1)) continue;
+				const q = (b + 1) / BUCKETS;
+				// 轨迹线
+				ctx.beginPath();
+				for (let k = k0; k <= k1; k++) {
+					const idx = (a.head + k) % TRAIL_MAX;
+					const x = a.tx[idx]!;
+					const y = a.ty[idx]!;
+					if (k === k0) ctx.moveTo(x, y);
+					else ctx.lineTo(x, y);
+				}
+				if (b === BUCKETS - 1) ctx.lineTo(a.x, a.y);
+				ctx.lineWidth = 1.1;
+				ctx.globalAlpha = env * 0.34 * q * q;
+				ctx.stroke();
+				// 迭代点：间距就是步长，坡越陡步越大
+				ctx.beginPath();
+				for (let k = k0; k <= k1; k++) {
+					const idx = (a.head + k) % TRAIL_MAX;
+					const x = a.tx[idx]!;
+					const y = a.ty[idx]!;
+					ctx.moveTo(x + 1.2, y);
+					ctx.arc(x, y, 1.2, 0, TAU);
+				}
+				ctx.globalAlpha = env * (0.1 + 0.6 * q * q);
+				ctx.fill();
+			}
+			// 粒子：柔光 + 实心核
+			const halo = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, 14);
+			halo.addColorStop(0, withAlpha(colorAccent, 0.4));
+			halo.addColorStop(1, withAlpha(colorAccent, 0));
+			ctx.globalAlpha = env;
+			ctx.fillStyle = halo;
+			ctx.beginPath();
+			ctx.arc(a.x, a.y, 14, 0, TAU);
+			ctx.fill();
+			ctx.fillStyle = colorAccent;
+			ctx.beginPath();
+			ctx.arc(a.x, a.y, 2.2, 0, TAU);
+			ctx.fill();
 		};
 
 		const draw = (now: number) => {
-			// 矩阵关键帧插值：每 MORPH_MS 毫秒平滑过渡到一个新的随机变换
-			let mt = (now - morphStart) / MORPH_MS;
-			if (mt >= 1) {
-				matFrom = matTo;
-				matTo = randomMatrix();
-				morphStart = now;
-				mt = 0; // 重置后必须从零开始插值，否则会跳变一帧（周期性闪烁）
-			}
-			const s = smoothstep(Math.min(Math.max(mt, 0), 1));
-			const m: Mat = {
-				a: lerp(matFrom.a, matTo.a, s),
-				b: lerp(matFrom.b, matTo.b, s),
-				c: lerp(matFrom.c, matTo.c, s),
-				d: lerp(matFrom.d, matTo.d, s),
-			};
-
-			const t = now / 1000;
-			const cx = width / 2;
-			const cy = height / 2;
-			const scale = Math.min(width, height) * 0.52;
-
 			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 			ctx.clearRect(0, 0, width, height);
+			ctx.lineCap = "round";
+			ctx.lineJoin = "round";
 
-			// 网格点（屏幕坐标）
-			const pts: [number, number][][] = [];
-			for (let r = 0; r < ROWS; r++) {
-				const row: [number, number][] = [];
-				for (let c = 0; c < COLS; c++) {
-					const px = (c / (COLS - 1)) * 2.4 - 1.2;
-					const py = (r / (ROWS - 1)) * 2.4 - 1.2;
-					const [x, y] = warp(px, py, m, t);
-					row.push([cx + x * scale, cy + y * scale]);
-				}
-				pts.push(row);
-			}
-
-			// 网格线
-			ctx.strokeStyle = colorGrid;
-			ctx.globalAlpha = 0.1;
+			// 1) 纸面方格：以画布中心对齐，静止不动，是"实验笔记本"的纸
+			ctx.strokeStyle = colorInk;
 			ctx.lineWidth = 1;
+			ctx.globalAlpha = PAPER_ALPHA;
 			ctx.beginPath();
-			for (let r = 0; r < ROWS; r++) {
-				for (let c = 0; c < COLS; c++) {
-					const [x, y] = pts[r]![c]!;
-					if (c === 0) ctx.moveTo(x, y);
-					else ctx.lineTo(x, y);
-				}
+			const gx = Math.round(width / 2) % PAPER_STEP;
+			const gy = Math.round(height / 2) % PAPER_STEP;
+			for (let x = gx + 0.5; x < width; x += PAPER_STEP) {
+				ctx.moveTo(x, 0);
+				ctx.lineTo(x, height);
 			}
-			for (let c = 0; c < COLS; c++) {
-				for (let r = 0; r < ROWS; r++) {
-					const [x, y] = pts[r]![c]!;
-					if (r === 0) ctx.moveTo(x, y);
-					else ctx.lineTo(x, y);
-				}
+			for (let y = gy + 0.5; y < height; y += PAPER_STEP) {
+				ctx.moveTo(0, y);
+				ctx.lineTo(width, y);
 			}
 			ctx.stroke();
 
-			// 单位圆经线性变换后的椭圆（不含波动）：线性代数的标志性意象
-			ctx.strokeStyle = colorAccent;
-			ctx.globalAlpha = 0.4;
-			ctx.lineWidth = 1.5;
-			ctx.beginPath();
-			for (let i = 0; i <= 72; i++) {
-				const ang = (i / 72) * Math.PI * 2;
-				const ex = m.a * Math.cos(ang) + m.b * Math.sin(ang);
-				const ey = m.c * Math.cos(ang) + m.d * Math.sin(ang);
-				if (i === 0) ctx.moveTo(cx + ex * scale, cy + ey * scale);
-				else ctx.lineTo(cx + ex * scale, cy + ey * scale);
+			// 2) 等高线
+			evalField();
+			ctx.strokeStyle = colorInk;
+			for (const lv of levels) {
+				ctx.lineWidth = lv.index ? 1.2 : 1;
+				ctx.globalAlpha = lv.alpha;
+				ctx.beginPath();
+				traceLevel(lv.L, 0, nx - 1, 0, ny - 1);
+				ctx.stroke();
 			}
-			ctx.stroke();
 
-			// 网格交点
-			ctx.fillStyle = colorAccent;
-			ctx.globalAlpha = 0.55;
-			for (let r = 0; r < ROWS; r++) {
-				for (let c = 0; c < COLS; c++) {
-					const [x, y] = pts[r]![c]!;
+			// 3) 指针聚光：只重描指针周围的线段，用径向渐变染成 accent
+			const p = pointer.presence;
+			if (p > 0.01) {
+				const R = SPOT_RADIUS * unit;
+				const i0 = Math.max(0, Math.floor((pointer.x - R) / cell));
+				const i1 = Math.min(nx - 1, Math.ceil((pointer.x + R) / cell));
+				const j0 = Math.max(0, Math.floor((pointer.y - R) / cell));
+				const j1 = Math.min(ny - 1, Math.ceil((pointer.y + R) / cell));
+				const spot = ctx.createRadialGradient(pointer.x, pointer.y, 0, pointer.x, pointer.y, R);
+				spot.addColorStop(0, withAlpha(colorAccent, 0.55 * p));
+				spot.addColorStop(0.35, withAlpha(colorAccent, 0.26 * p));
+				spot.addColorStop(1, withAlpha(colorAccent, 0));
+				ctx.strokeStyle = spot;
+				ctx.globalAlpha = 1;
+				for (const lv of levels) {
+					ctx.lineWidth = lv.index ? 1.2 : 1;
 					ctx.beginPath();
-					ctx.arc(x, y, 1.4, 0, Math.PI * 2);
-					ctx.fill();
+					traceLevel(lv.L, i0, i1, j0, j1);
+					ctx.stroke();
 				}
+			}
+
+			// 4) 优化器轨迹与粒子
+			for (const a of agents) drawAgent(a, now);
+
+			// 5) 点击涟漪
+			for (const r of ripples) {
+				const k = (now - r.t0) / RIPPLE_MS;
+				if (k >= 1) continue;
+				ctx.strokeStyle = colorAccent;
+				ctx.lineWidth = 1.2;
+				ctx.globalAlpha = 0.6 * (1 - k) ** 1.5;
+				ctx.beginPath();
+				ctx.arc(r.x, r.y, 5 + 44 * (1 - (1 - k) ** 3), 0, TAU);
+				ctx.stroke();
 			}
 			ctx.globalAlpha = 1;
 		};
 
+		// 减少动态效果：只画静态一帧（地形固定，轨迹预演到收敛）
+		const drawStatic = () => {
+			pointer.presence = 0;
+			layoutBlobs(0);
+			for (const a of agents) {
+				spawnHigh(a, 0);
+				a.born = -1e9;
+				a.life = 1e12;
+				for (let k = 1; k <= 480; k++) stepAgent(a, 1 / 60, (k * 1000) / 60);
+			}
+			draw(0);
+		};
+
+		// ── 循环 ──
+		let ema = 2; // 帧耗时（ms）指数移动平均
+		let slow = 0;
 		const frame = (now: number) => {
 			if (!running) return;
 			raf = requestAnimationFrame(frame);
@@ -247,12 +715,30 @@
 			) {
 				readColors();
 			}
+			const t0 = performance.now();
+			// 标签页切回来时 dt 会很大：钳住，粒子不会一步飞出去
+			const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+			last = now;
+			update(now, dt);
 			draw(now);
+			// 自适应降档：持续超预算就放粗采样网格（只降不升，避免来回抖动）
+			ema = ema * 0.9 + (performance.now() - t0) * 0.1;
+			if (ema > 6 && tier < CELL_TIERS.length - 1) {
+				if (++slow > 90) {
+					tier++;
+					slow = 0;
+					ema = 3;
+					buildGrid();
+				}
+			} else {
+				slow = 0;
+			}
 		};
 
 		const start = () => {
 			if (!running && inView && !document.hidden && !reducedMotion.matches) {
 				running = true;
+				last = performance.now();
 				raf = requestAnimationFrame(frame);
 			}
 		};
@@ -261,32 +747,48 @@
 			cancelAnimationFrame(raf);
 		};
 
-		const onMouseMove = (e: MouseEvent) => {
-			const rect = canvas.getBoundingClientRect();
-			const scale = Math.min(rect.width, rect.height) * 0.52;
-			mouse.x = (e.clientX - (rect.left + rect.width / 2)) / scale;
-			mouse.y = (e.clientY - (rect.top + rect.height / 2)) / scale;
+		// ── 事件 ──
+		const track = (e: PointerEvent) => {
+			if (!e.isPrimary) return; // 多指触摸只认第一根
+			pointer.cx = e.clientX;
+			pointer.cy = e.clientY;
+			pointer.dirty = true;
 		};
-		const onMouseLeave = () => {
-			mouse.x = Number.NaN;
-			mouse.y = Number.NaN;
+		const onPointerDown = (e: PointerEvent) => {
+			if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+			const target = e.target instanceof Element ? e.target : null;
+			if (target?.closest("a, button, input, textarea, select, summary, [role='button']")) return;
+			const rect = canvas.getBoundingClientRect();
+			const x = e.clientX - rect.left;
+			const y = e.clientY - rect.top;
+			if (x < 0 || y < 0 || x > rect.width || y > rect.height) return;
+			track(e);
+			if (running) spawnAt(x, y, performance.now());
+		};
+		const onPointerUp = (e: PointerEvent) => {
+			if (e.pointerType !== "mouse") pointer.inside = false; // 手指抬起即离开
+		};
+		const onPointerLeave = () => {
+			pointer.inside = false;
 		};
 		const onVisibility = () => (document.hidden ? stop() : start());
 		const onThemeChange = () => {
 			readColors();
-			if (!running) draw(performance.now()); // 静态模式（减少动态效果）下也同步换色
+			if (!running) drawStatic(); // 静态模式（减少动态效果）下也同步换色
 			// 兜底：动画完成/中止（降级路径会提前摘类）后再读一次，确保收敛到最终主题色
 			window.clearTimeout(themeTimer);
 			themeTimer = window.setTimeout(() => {
 				readColors();
-				if (!running) draw(performance.now());
+				if (!running) drawStatic();
 			}, 500);
 		};
 		const onMotionChange = () => {
 			if (reducedMotion.matches) {
 				stop();
-				draw(1200);
-			} else start();
+				drawStatic();
+			} else {
+				start();
+			}
 		};
 
 		const io = new IntersectionObserver((entries) => {
@@ -298,19 +800,29 @@
 
 		const ro = new ResizeObserver(() => {
 			resize();
-			if (!running) draw(1200);
+			if (!running) drawStatic();
 		});
 		ro.observe(canvas);
 
-		window.addEventListener("mousemove", onMouseMove, { passive: true });
-		document.documentElement.addEventListener("mouseleave", onMouseLeave);
+		window.addEventListener("pointermove", track, { passive: true });
+		window.addEventListener("pointerdown", onPointerDown, { passive: true });
+		window.addEventListener("pointerup", onPointerUp, { passive: true });
+		window.addEventListener("pointercancel", onPointerUp, { passive: true });
+		window.addEventListener("blur", onPointerLeave);
+		document.documentElement.addEventListener("pointerleave", onPointerLeave);
 		document.addEventListener("visibilitychange", onVisibility);
 		document.addEventListener("theme-applied", onThemeChange);
 		reducedMotion.addEventListener("change", onMotionChange);
 
 		if (reducedMotion.matches) {
-			draw(1200); // 静态一帧，不开启动画循环
+			drawStatic(); // 静态一帧，不开启动画循环
 		} else {
+			// 错开寿命，三个粒子轮流重生，画面上始终有轨迹在走
+			const now = performance.now();
+			agents.forEach((a, k) => {
+				spawnHigh(a, now);
+				a.born = now - k * 4_500;
+			});
 			start();
 		}
 
@@ -319,8 +831,12 @@
 			window.clearTimeout(themeTimer);
 			io.disconnect();
 			ro.disconnect();
-			window.removeEventListener("mousemove", onMouseMove);
-			document.documentElement.removeEventListener("mouseleave", onMouseLeave);
+			window.removeEventListener("pointermove", track);
+			window.removeEventListener("pointerdown", onPointerDown);
+			window.removeEventListener("pointerup", onPointerUp);
+			window.removeEventListener("pointercancel", onPointerUp);
+			window.removeEventListener("blur", onPointerLeave);
+			document.documentElement.removeEventListener("pointerleave", onPointerLeave);
 			document.removeEventListener("visibilitychange", onVisibility);
 			document.removeEventListener("theme-applied", onThemeChange);
 			reducedMotion.removeEventListener("change", onMotionChange);
