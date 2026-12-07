@@ -1,8 +1,8 @@
 // Hero 画布里同场"赛跑"的几种梯度下降方案。
 //
 // 更新式都是教科书里的标准写法，只有学习率 η 的单位换成了"画布像素 / 步"
-// （画布每 1/60 秒迭代一步），数值是为了让六种方案在十几秒内把各自的脾气
-// 表现出来而调的，并不代表真实训练里的取值。
+// （模拟时钟每秒迭代 60 步，倍速只改变真实时间里每秒走多少步），数值是为了让六种
+// 方案在十几秒内把各自的脾气表现出来而调的，并不代表真实训练里的取值。
 
 export interface Vec2 {
 	x: number;
@@ -28,8 +28,8 @@ export type OptStep = (s: OptState, grad: GradFn, g: Vec2) => void;
 export interface Optimizer {
 	id: string;
 	name: string;
-	/** 更新式，等宽字体展示 */
-	rule: string;
+	/** 更新式，等宽字体展示；每一步（状态的更新、参数的更新）各占一行 */
+	rule: readonly string[];
 	/** 一句话说明它"看起来"是什么脾气 */
 	note: string;
 	step: OptStep;
@@ -41,7 +41,7 @@ export const HERO_OPTIMIZERS: readonly Optimizer[] = [
 	{
 		id: "sgd",
 		name: "SGD",
-		rule: "θ ← θ − η·∇L(θ)",
+		rule: ["θ ← θ − η·∇L(θ)"],
 		note: "只看当前梯度：最稳，也最慢",
 		step: (s, _grad, g) => {
 			s.x -= 200 * g.x;
@@ -51,7 +51,7 @@ export const HERO_OPTIMIZERS: readonly Optimizer[] = [
 	{
 		id: "momentum",
 		name: "Momentum",
-		rule: "v ← β·v − η·∇L(θ) ; θ ← θ + v",
+		rule: ["v ← β·v − η·∇L(θ)", "θ ← θ + v"],
 		note: "攒着速度冲下去，越过谷底再荡回来",
 		step: (s, _grad, g) => {
 			s.vx = 0.95 * s.vx - 60 * g.x;
@@ -63,7 +63,7 @@ export const HERO_OPTIMIZERS: readonly Optimizer[] = [
 	{
 		id: "nesterov",
 		name: "Nesterov",
-		rule: "v ← β·v − η·∇L(θ + β·v) ; θ ← θ + v",
+		rule: ["v ← β·v − η·∇L(θ + β·v)", "θ ← θ + v"],
 		note: "先按速度探头、再迈步：比动量更急",
 		step: (s, grad, g) => {
 			grad(s.x + 0.95 * s.vx, s.y + 0.95 * s.vy, g);
@@ -76,7 +76,7 @@ export const HERO_OPTIMIZERS: readonly Optimizer[] = [
 	{
 		id: "adagrad",
 		name: "AdaGrad",
-		rule: "s ← s + ∇L² ; θ ← θ − η·∇L / (√s + ε)",
+		rule: ["s ← s + ∇L²", "θ ← θ − η·∇L / (√s + ε)"],
 		note: "步子越走越小，很快停在半路",
 		step: (s, _grad, g) => {
 			s.sx += g.x * g.x;
@@ -88,7 +88,7 @@ export const HERO_OPTIMIZERS: readonly Optimizer[] = [
 	{
 		id: "rmsprop",
 		name: "RMSProp",
-		rule: "s ← ρ·s + (1−ρ)·∇L² ; θ ← θ − η·∇L / (√s + ε)",
+		rule: ["s ← ρ·s + (1−ρ)·∇L²", "θ ← θ − η·∇L / (√s + ε)"],
 		note: "按近期梯度调步长，贴着谷底抖动",
 		step: (s, _grad, g) => {
 			s.sx = 0.9 * s.sx + 0.1 * g.x * g.x;
@@ -100,7 +100,7 @@ export const HERO_OPTIMIZERS: readonly Optimizer[] = [
 	{
 		id: "adam",
 		name: "Adam",
-		rule: "m ← β₁·m + (1−β₁)·∇L ; s ← β₂·s + (1−β₂)·∇L² ; θ ← θ − η·m̂ / (√ŝ + ε)",
+		rule: ["m ← β₁·m + (1−β₁)·∇L", "s ← β₂·s + (1−β₂)·∇L²", "θ ← θ − η·m̂ / (√ŝ + ε)"],
 		note: "动量加自适应：又快又顺",
 		step: (s, _grad, g) => {
 			s.t++;

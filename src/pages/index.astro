@@ -2,7 +2,6 @@
 import type { CollectionEntry } from "astro:content";
 import PostPreview from "@/components/blog/PostPreview.astro";
 import HeroCanvas from "@/components/HeroCanvas.astro";
-import HeroOptimizerPicker from "@/components/HeroOptimizerPicker.astro";
 import Note from "@/components/note/Note.astro";
 import SocialList from "@/components/SocialList.astro";
 import { getCategoryInfo } from "@/data/categories";
@@ -43,7 +42,6 @@ const latestNotes = allNotes
 				郁二杰的博客。深耕 AI / 深度学习方向，关注大模型后训练、GRPO、归一化、多智能体工作流等话题。崇尚独立探索，注重基础，知其然也知其所以然。
 			</p>
 			<SocialList />
-			<HeroOptimizerPicker />
 		</div>
 	</section>
 	{categories.length > 0 && (

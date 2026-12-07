@@ -70,6 +70,9 @@
 	//  · 鼠标：指针进入舞台时，所在处塌出一个势阱（等高线朝指针弯曲并染上 accent，
 	//          所有粒子被吸进去）；点击舞台空白处，把最近的一个起点挪到点击处重新开跑
 	//
+	// 地形游走、迭代步进与每轮时长共用一个模拟时钟：外观设置面板里的"动画速度"只是倍速推动
+	// 它，读者看到的是同一段地形的慢放或快进。
+	//
 	// 纯 Canvas 2D，零依赖。地形是时间的闭式函数（无累积漂移），轨迹是固定容量的环形缓冲
 	// （无内存增长），每帧整幅重绘（无残影堆积），因此可以无限期流畅运行。
 
@@ -81,6 +84,7 @@
 		type OptState,
 		type Vec2,
 	} from "@/data/heroOptimizers";
+	import { isHeroSpeed, readHeroSpeed } from "@/data/heroSettings";
 
 	// ───────────────────────── 调参区 ─────────────────────────
 	const CELL_TIERS = [5, 8, 12]; // 等高线采样格距（CSS px）；帧耗时超标时自动降档
@@ -101,11 +105,11 @@
 	const MAX_STEP = 16; // 单步位移上限（px），极端地形下的安全阀
 	const TRAIL_EVERY = 2; // 每 2 步记录一个轨迹点（曲线平滑），每 4 个点画一个迭代点
 	const DOT_EVERY = 4;
-	const TRAIL_MAX = 360; // 每条轨迹保留的轨迹点数（一轮 12 秒 = 720 步）
-	const ROUND_MS = 12_000; // 一轮赛跑的时长，到期换起点重跑
-	const RISE_MS = 500; // 开跑淡入
-	const FADE_MS = 1_600; // 收尾淡出
-	const RIPPLE_MS = 700; // 点击涟漪时长
+	const TRAIL_MAX = 360; // 每条轨迹保留的轨迹点数（一轮 12 模拟秒 = 720 步）
+	const ROUND_S = 12; // 一轮赛跑的时长（模拟秒），到期换起点重跑
+	const RISE_S = 0.5; // 开跑淡入（模拟秒）
+	const FADE_S = 1.6; // 收尾淡出（模拟秒）
+	const RIPPLE_MS = 700; // 点击涟漪时长（真实时间：它是指针反馈，不随倍速缩放）
 	const GHOST_ALPHA = 0.2; // 对照轨迹（未选中的方案）
 	const GHOST_HEAD_ALPHA = 0.45;
 
@@ -208,6 +212,7 @@
 		if (!ctx) return;
 		const wrap = canvas.parentElement;
 		const textBlock = canvas.closest("section")?.querySelector<HTMLElement>("[data-hero-text]");
+		const header = document.getElementById("main-header");
 
 		let width = 0;
 		let height = 0;
@@ -305,9 +310,12 @@
 			dirty: false,
 			presence: 0,
 		};
+		// 指针停在导航栏（含展开的外观设置面板）上时舞台不响应：面板下半部分悬在舞台上方，
+		// 只按坐标判断会把"在面板里拖滑块"当成"指针进了舞台"
+		let overHeader = false;
 
 		// ── 赛跑 ──
-		// 当前选中的方案：先看单选框（选择器可能已经按上次的选择恢复），之后由事件更新
+		// 当前选中的方案：先看单选框（外观设置面板里的单选组可能已经按上次的选择恢复），之后由事件更新
 		const checkedId = document.querySelector<HTMLInputElement>(
 			"input[name='hero-optimizer']:checked",
 		)?.value;
@@ -329,9 +337,11 @@
 		}
 		const ripples: Ripple[] = [];
 		const g: Vec2 = { x: 0, y: 0 };
-		let roundStart = 0;
+		let speed = readHeroSpeed(); // 模拟时钟倍率（外观设置 → localStorage）
+		let simT = 0; // 模拟时间（s）：地形按它游走。逐帧累加而不是 now × speed，拖动滑块时地形不会跳变
+		let roundT = 0; // 本轮已流逝的模拟时长（s）
 		let iter = 0; // 本轮已迭代步数
-		let acc = 0; // 尚未消耗的时间（s）
+		let acc = 0; // 尚未消耗的模拟时间（s）
 
 		const layoutBlobs = (t: number) => {
 			for (const b of blobs) {
@@ -419,8 +429,8 @@
 		};
 
 		// 所有方案从同一组起点同时出发
-		const beginRound = (now: number) => {
-			roundStart = now;
+		const beginRound = () => {
+			roundT = 0;
 			iter = 0;
 			acc = 0;
 			for (let s = 0; s < startCount; s++) {
@@ -455,9 +465,9 @@
 			}
 		};
 
-		const roundEnv = (now: number) =>
-			Math.min(1, (now - roundStart) / RISE_MS) *
-			Math.min(1, Math.max(0, (roundStart + ROUND_MS - now) / FADE_MS));
+		// 开跑淡入、收尾淡出都按模拟时长计，与每一轮同比缩放
+		const roundEnv = () =>
+			Math.min(1, roundT / RISE_S) * Math.min(1, Math.max(0, (ROUND_S - roundT) / FADE_S));
 
 		const update = (now: number, dt: number) => {
 			// 指针：只有指针动过的帧才读一次布局，避免热路径上的强制同步布局
@@ -466,7 +476,8 @@
 				const rect = canvas.getBoundingClientRect();
 				const x = pointer.cx - rect.left;
 				const y = pointer.cy - rect.top;
-				pointer.inside = x >= 0 && y >= textH && x <= rect.width && y <= rect.height;
+				pointer.inside =
+					!overHeader && x >= 0 && y >= textH && x <= rect.width && y <= rect.height;
 				if (pointer.inside) {
 					pointer.tx = x;
 					pointer.ty = y;
@@ -485,20 +496,26 @@
 			pointer.x += (pointer.tx - pointer.x) * follow;
 			pointer.y += (pointer.ty - pointer.y) * follow;
 
-			layoutBlobs(now / 1000);
-			if (now - roundStart >= ROUND_MS) {
+			// 模拟时钟：倍速只改变它走得快慢
+			const simDt = dt * speed;
+			simT += simDt;
+			layoutBlobs(simT);
+			roundT += simDt;
+			if (roundT >= ROUND_S) {
 				pickStarts();
-				beginRound(now);
+				beginRound();
 			}
-			// 固定步长迭代：60Hz 每帧一步，120Hz 每两帧一步，轨迹与刷新率无关
-			acc += dt;
+			// 固定步长迭代：每模拟秒 60 步（1× 下 60Hz 每帧一步），轨迹与刷新率、倍速都无关
+			acc += simDt;
 			let steps = 0;
-			while (acc >= ITER_DT && steps < 5) {
+			// dt 上限 0.05s → 一帧最多欠 3 × speed 步；再多的欠账丢掉，不追帧
+			const maxSteps = Math.max(5, Math.ceil(speed * 3));
+			while (acc >= ITER_DT && steps < maxSteps) {
 				iterate();
 				acc -= ITER_DT;
 				steps++;
 			}
-			if (steps === 5) acc = 0; // 掉帧太多就丢掉欠账，不追帧
+			if (steps === maxSteps) acc = 0;
 			for (let i = ripples.length - 1; i >= 0; i--) {
 				if (now - ripples[i]!.t0 > RIPPLE_MS) ripples.splice(i, 1);
 			}
@@ -786,8 +803,9 @@
 				starts.length !== startCount ||
 				starts.some((s) => s.y < textH || s.y > height || s.x > width);
 			if (stale) pickStarts();
-			beginRound(0);
-			for (let k = 0; k < (ROUND_MS / 1000) * 60; k++) iterate();
+			beginRound();
+			const steps = Math.round(ROUND_S / ITER_DT);
+			for (let k = 0; k < steps; k++) iterate();
 			draw(0, 1);
 		};
 
@@ -811,7 +829,7 @@
 			const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
 			last = now;
 			update(now, dt);
-			draw(now, roundEnv(now));
+			draw(now, roundEnv());
 			// 自适应降档：持续超预算就放粗采样网格（只降不升，避免来回抖动）
 			ema = ema * 0.9 + (performance.now() - t0) * 0.1;
 			if (ema > 6 && tier < CELL_TIERS.length - 1) {
@@ -848,7 +866,8 @@
 		const onPointerDown = (e: PointerEvent) => {
 			if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
 			const target = e.target instanceof Element ? e.target : null;
-			if (target?.closest("a, button, input, textarea, select, summary, label, [role='button']")) return;
+			// header 含外观设置面板：点在面板里的空白文字上也不算点到舞台
+			if (target?.closest("a, button, input, textarea, select, summary, label, header, [role='button']")) return;
 			const rect = canvas.getBoundingClientRect();
 			const x = e.clientX - rect.left;
 			const y = e.clientY - rect.top;
@@ -863,7 +882,7 @@
 				}
 			}
 			starts[nearest] = { x, y };
-			beginRound(performance.now());
+			beginRound();
 			ripples.push({ x, y, t0: performance.now() });
 			if (ripples.length > 4) ripples.shift();
 		};
@@ -873,14 +892,22 @@
 		const onPointerLeave = () => {
 			pointer.inside = false;
 		};
+		const onHeaderPointer = (e: PointerEvent) => {
+			if (e.isPrimary) overHeader = e.type === "pointerenter";
+		};
 		// 换方案：同一组起点重新开跑，读者看到的是"同一段山坡、不同的走法"
 		const onOptimizer = (e: Event) => {
 			const id = (e as CustomEvent<{ id?: string }>).detail?.id;
 			const index = HERO_OPTIMIZERS.findIndex((o) => o.id === id);
 			if (index < 0 || index === selected) return;
 			selected = index;
-			if (running && starts.length > 0) beginRound(performance.now());
+			if (running && starts.length > 0) beginRound();
 			else if (!running) drawStatic();
+		};
+		// 换倍速：只改模拟时钟走得多快。模拟时间是累加的，地形与轨迹都不会因此跳变
+		const onSpeed = (e: Event) => {
+			const value = (e as CustomEvent<{ speed?: unknown }>).detail?.speed;
+			if (isHeroSpeed(value)) speed = value;
 		};
 		const onVisibility = () => (document.hidden ? stop() : start());
 		const onThemeChange = () => {
@@ -923,16 +950,19 @@
 		window.addEventListener("pointercancel", onPointerUp, { passive: true });
 		window.addEventListener("blur", onPointerLeave);
 		document.documentElement.addEventListener("pointerleave", onPointerLeave);
+		header?.addEventListener("pointerenter", onHeaderPointer);
+		header?.addEventListener("pointerleave", onHeaderPointer);
 		document.addEventListener("visibilitychange", onVisibility);
 		document.addEventListener("theme-applied", onThemeChange);
 		document.addEventListener("hero-optimizer-change", onOptimizer);
+		document.addEventListener("hero-speed-change", onSpeed);
 		reducedMotion.addEventListener("change", onMotionChange);
 
 		if (reducedMotion.matches) {
 			drawStatic(); // 静态一帧，不开启动画循环
 		} else {
 			pickStarts();
-			beginRound(performance.now());
+			beginRound();
 			start();
 		}
 
@@ -947,9 +977,12 @@
 			window.removeEventListener("pointercancel", onPointerUp);
 			window.removeEventListener("blur", onPointerLeave);
 			document.documentElement.removeEventListener("pointerleave", onPointerLeave);
+			header?.removeEventListener("pointerenter", onHeaderPointer);
+			header?.removeEventListener("pointerleave", onHeaderPointer);
 			document.removeEventListener("visibilitychange", onVisibility);
 			document.removeEventListener("theme-applied", onThemeChange);
 			document.removeEventListener("hero-optimizer-change", onOptimizer);
+			document.removeEventListener("hero-speed-change", onSpeed);
 			reducedMotion.removeEventListener("change", onMotionChange);
 		};
 	}

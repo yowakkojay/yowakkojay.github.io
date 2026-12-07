@@ -53,7 +53,7 @@ import { menuLinks, siteConfig } from "@/site.config";
 	</nav>
 	<div class="glass-actions">
 		<Search />
-		<AppearanceSettings />
+		<AppearanceSettings hero={Astro.url.pathname === "/"} />
 	</div>
 </header>
 

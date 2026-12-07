@@ -2,32 +2,36 @@
 import { HERO_DEFAULT_OPTIMIZER, HERO_OPTIMIZERS } from "@/data/heroOptimizers";
 ---
 
+{/* 住在外观设置面板里（仅首页渲染）：标签 → 单选 chips → 选中方案的更新式与一句话说明 */}
 <fieldset class="hero-opt" id="hero-optimizer">
-	<legend class="sr-only">梯度下降方案</legend>
-	<span aria-hidden="true" class="hero-opt-label">优化器</span>
+	<legend class="hero-opt-label">优化器</legend>
+	<div class="hero-opt-chips">
+		{
+			HERO_OPTIMIZERS.map((o) => (
+				<label class="hero-opt-item">
+					<input
+						checked={o.id === HERO_DEFAULT_OPTIMIZER}
+						class="sr-only"
+						name="hero-optimizer"
+						type="radio"
+						value={o.id}
+					/>
+					<span class="hero-opt-btn">{o.name}</span>
+				</label>
+			))
+		}
+	</div>
 	{
 		HERO_OPTIMIZERS.map((o) => (
-			<label class="hero-opt-item">
-				<input
-					checked={o.id === HERO_DEFAULT_OPTIMIZER}
-					class="sr-only"
-					name="hero-optimizer"
-					type="radio"
-					value={o.id}
-				/>
-				<span class="hero-opt-btn">{o.name}</span>
-			</label>
+			<p class="hero-opt-rule" data-opt-rule={o.id} hidden={o.id !== HERO_DEFAULT_OPTIMIZER}>
+				{o.rule.map((line) => (
+					<span class="hero-opt-formula">{line}</span>
+				))}
+				<span class="hero-opt-note">{o.note}</span>
+			</p>
 		))
 	}
 </fieldset>
-{
-	HERO_OPTIMIZERS.map((o) => (
-		<p class="hero-opt-rule" data-opt-rule={o.id} hidden={o.id !== HERO_DEFAULT_OPTIMIZER}>
-			<span class="hero-opt-formula">{o.rule}</span>
-			<span class="hero-opt-note">{o.note}</span>
-		</p>
-	))
-}
 
 <script>
 	// 选择器本身只管三件事：记住上次的选择、切换对应的更新式说明、通知画布。
@@ -83,27 +87,38 @@ import { HERO_DEFAULT_OPTIMIZER, HERO_OPTIMIZERS } from "@/data/heroOptimizers";
 
 <style>
 	.hero-opt {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		column-gap: 1.25rem;
-		row-gap: 0.125rem;
+		min-width: 0;
 		margin: 0;
 		padding: 0;
 		border: 0;
-		min-width: 0;
 	}
 
 	.hero-opt-label,
 	.hero-opt-btn,
 	.hero-opt-rule {
-		font-family: var(--font-mono);
-		font-size: 0.875rem;
 		line-height: 1.75;
 	}
 
+	/* 标签与外观面板里其他分区的标签（"玻璃模糊"等）同级 */
 	.hero-opt-label {
-		color: var(--color-muted);
+		padding: 0;
+		color: var(--color-global-text);
+		font-size: 0.9375rem;
+		font-weight: 650;
+	}
+
+	.hero-opt-chips {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		column-gap: 1.25rem;
+		row-gap: 0.125rem;
+	}
+
+	.hero-opt-btn,
+	.hero-opt-rule {
+		font-family: var(--font-mono);
+		font-size: 0.875rem;
 	}
 
 	.hero-opt-item {
@@ -140,10 +155,10 @@ import { HERO_DEFAULT_OPTIMIZER, HERO_OPTIMIZERS } from "@/data/heroOptimizers";
 		border-radius: 2px;
 	}
 
+	/* 面板只有 15rem 宽：更新式每步一行（最长的 Adam 也只有三行），末尾跟一句话说明 */
 	.hero-opt-rule {
 		display: flex;
-		flex-wrap: wrap;
-		column-gap: 1rem;
+		flex-direction: column;
 		margin: 0.25rem 0 0;
 		color: var(--color-muted);
 	}
@@ -154,6 +169,7 @@ import { HERO_DEFAULT_OPTIMIZER, HERO_OPTIMIZERS } from "@/data/heroOptimizers";
 
 	.hero-opt-formula {
 		color: var(--color-global-text);
+		overflow-wrap: anywhere; /* 极窄屏下兜底 */
 	}
 
 	@media (prefers-reduced-motion: reduce) {
