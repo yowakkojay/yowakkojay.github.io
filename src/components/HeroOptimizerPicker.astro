@@ -1,0 +1,164 @@
+---
+import { HERO_DEFAULT_OPTIMIZER, HERO_OPTIMIZERS } from "@/data/heroOptimizers";
+---
+
+<fieldset class="hero-opt" id="hero-optimizer">
+	<legend class="sr-only">梯度下降方案</legend>
+	<span aria-hidden="true" class="hero-opt-label">优化器</span>
+	{
+		HERO_OPTIMIZERS.map((o) => (
+			<label class="hero-opt-item">
+				<input
+					checked={o.id === HERO_DEFAULT_OPTIMIZER}
+					class="sr-only"
+					name="hero-optimizer"
+					type="radio"
+					value={o.id}
+				/>
+				<span class="hero-opt-btn">{o.name}</span>
+			</label>
+		))
+	}
+</fieldset>
+{
+	HERO_OPTIMIZERS.map((o) => (
+		<p class="hero-opt-rule" data-opt-rule={o.id} hidden={o.id !== HERO_DEFAULT_OPTIMIZER}>
+			<span class="hero-opt-formula">{o.rule}</span>
+			<span class="hero-opt-note">{o.note}</span>
+		</p>
+	))
+}
+
+<script>
+	// 选择器本身只管三件事：记住上次的选择、切换对应的更新式说明、通知画布。
+	// 画布（HeroCanvas.astro）听到 hero-optimizer-change 后让所有粒子从同一起点重新出发。
+	import { HERO_DEFAULT_OPTIMIZER, HERO_OPTIMIZERS } from "@/data/heroOptimizers";
+
+	const STORAGE_KEY = "hero-optimizer";
+
+	function init() {
+		const root = document.getElementById("hero-optimizer");
+		if (!root) return; // 不在首页
+		const inputs = [...root.querySelectorAll<HTMLInputElement>("input[name='hero-optimizer']")];
+		const rules = [...document.querySelectorAll<HTMLElement>("[data-opt-rule]")];
+		const isValid = (id: string | null): id is string =>
+			!!id && HERO_OPTIMIZERS.some((o) => o.id === id);
+
+		const show = (id: string) => {
+			for (const rule of rules) rule.hidden = rule.dataset.optRule !== id;
+		};
+
+		let stored: string | null = null;
+		try {
+			stored = localStorage.getItem(STORAGE_KEY);
+		} catch {
+			// 禁用存储时退回默认方案
+		}
+		if (isValid(stored)) {
+			for (const input of inputs) input.checked = input.value === stored;
+		}
+		const current = inputs.find((input) => input.checked)?.value ?? HERO_DEFAULT_OPTIMIZER;
+		show(current);
+		// 首屏就把选择告诉画布（覆盖 SSR 时的默认选中项）
+		document.dispatchEvent(new CustomEvent("hero-optimizer-change", { detail: { id: current } }));
+
+		root.addEventListener("change", (event) => {
+			const target = event.target;
+			if (!(target instanceof HTMLInputElement) || !isValid(target.value)) return;
+			show(target.value);
+			try {
+				localStorage.setItem(STORAGE_KEY, target.value);
+			} catch {
+				// 存不了就算了，本次会话内仍然有效
+			}
+			document.dispatchEvent(
+				new CustomEvent("hero-optimizer-change", { detail: { id: target.value } }),
+			);
+		});
+	}
+
+	// ClientRouter 下模块脚本只执行一次，初始化逻辑挂到页面生命周期事件上
+	document.addEventListener("astro:page-load", init);
+</script>
+
+<style>
+	.hero-opt {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		column-gap: 1.25rem;
+		row-gap: 0.125rem;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		min-width: 0;
+	}
+
+	.hero-opt-label,
+	.hero-opt-btn,
+	.hero-opt-rule {
+		font-family: var(--font-mono);
+		font-size: 0.875rem;
+		line-height: 1.75;
+	}
+
+	.hero-opt-label {
+		color: var(--color-muted);
+	}
+
+	.hero-opt-item {
+		cursor: pointer;
+	}
+
+	/* 选中项 = accent 文字 + 2px 下划线：accent 是记号笔，不做底色块 */
+	.hero-opt-btn {
+		display: inline-block;
+		padding-block: 0.125rem;
+		color: var(--color-muted);
+		font-weight: 600;
+		text-decoration: underline;
+		text-decoration-color: transparent;
+		text-decoration-thickness: 2px;
+		text-underline-offset: 0.375rem;
+		transition:
+			color 150ms,
+			text-decoration-color 150ms;
+	}
+
+	.hero-opt-item:hover .hero-opt-btn {
+		color: var(--color-global-text);
+	}
+
+	.hero-opt-item:has(input:checked) .hero-opt-btn {
+		color: var(--color-accent);
+		text-decoration-color: var(--color-accent);
+	}
+
+	.hero-opt-item:has(input:focus-visible) .hero-opt-btn {
+		outline: 2px solid var(--color-accent);
+		outline-offset: 4px;
+		border-radius: 2px;
+	}
+
+	.hero-opt-rule {
+		display: flex;
+		flex-wrap: wrap;
+		column-gap: 1rem;
+		margin: 0.25rem 0 0;
+		color: var(--color-muted);
+	}
+
+	.hero-opt-rule[hidden] {
+		display: none;
+	}
+
+	.hero-opt-formula {
+		color: var(--color-global-text);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.hero-opt-btn {
+			transition: none;
+		}
+	}
+</style>

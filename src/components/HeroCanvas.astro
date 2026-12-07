@@ -12,14 +12,32 @@
 		overflow: hidden;
 		/* 装饰性背景，不拦截文字选择与链接点击 */
 		pointer-events: none;
-		/* 四边渐隐，融入纸面：上下各留一段无图区，避免线条贴边被硬切 */
+		/* 渐隐融入纸面：标题与简介所在的文字区只留一层极淡的纹理（30%），文字区以下才是
+		   完整的"舞台"；--hero-text-h 由脚本按文字块的实际高度写入，文字换行多少都不会压到图 */
+		--hero-text-h: 0px;
 		-webkit-mask-image:
-			linear-gradient(to bottom, transparent 0%, #000 12%, #000 76%, transparent 100%),
-			linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%);
+			linear-gradient(
+				to bottom,
+				transparent 0,
+				rgb(0 0 0 / 0.3) calc(var(--hero-text-h) * 0.35),
+				rgb(0 0 0 / 0.3) var(--hero-text-h),
+				#000 calc(var(--hero-text-h) + 7rem),
+				#000 88%,
+				transparent 100%
+			),
+			linear-gradient(to right, transparent 0, #000 5%, #000 95%, transparent 100%);
 		-webkit-mask-composite: source-in;
 		mask-image:
-			linear-gradient(to bottom, transparent 0%, #000 12%, #000 76%, transparent 100%),
-			linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%);
+			linear-gradient(
+				to bottom,
+				transparent 0,
+				rgb(0 0 0 / 0.3) calc(var(--hero-text-h) * 0.35),
+				rgb(0 0 0 / 0.3) var(--hero-text-h),
+				#000 calc(var(--hero-text-h) + 7rem),
+				#000 88%,
+				transparent 100%
+			),
+			linear-gradient(to right, transparent 0, #000 5%, #000 95%, transparent 100%);
 		mask-composite: intersect;
 	}
 
@@ -46,12 +64,23 @@
 	//
 	//  · 地形：若干缓慢游走的钟形峰/谷核（紧支撑，(1 − r²/R²)³）叠加成标量场 L(θ)，
 	//          marching squares 逐帧提取等高线
-	//  · 优化器：三个带动量的梯度下降粒子沿 −∇L 滚进谷底，身后留下逐步迭代的轨迹点
-	//  · 鼠标：指针所在处塌出一个势阱（等高线朝指针弯曲并染上 accent，粒子被吸进去），
-	//          点击空白处让一个粒子从该点重新开始下降
+	//  · 赛跑：每轮从三个高地同时出发六种梯度下降方案（SGD / Momentum / Nesterov /
+	//          AdaGrad / RMSProp / Adam，见 data/heroOptimizers.ts）。选中的方案用 accent
+	//          高亮，其余五种留淡色轨迹做对照——同一段山坡，不同算法走出不同的路
+	//  · 鼠标：指针进入舞台时，所在处塌出一个势阱（等高线朝指针弯曲并染上 accent，
+	//          所有粒子被吸进去）；点击舞台空白处，把最近的一个起点挪到点击处重新开跑
 	//
 	// 纯 Canvas 2D，零依赖。地形是时间的闭式函数（无累积漂移），轨迹是固定容量的环形缓冲
 	// （无内存增长），每帧整幅重绘（无残影堆积），因此可以无限期流畅运行。
+
+	import {
+		HERO_DEFAULT_OPTIMIZER,
+		HERO_OPTIMIZERS,
+		type GradFn,
+		type Optimizer,
+		type OptState,
+		type Vec2,
+	} from "@/data/heroOptimizers";
 
 	// ───────────────────────── 调参区 ─────────────────────────
 	const CELL_TIERS = [5, 8, 12]; // 等高线采样格距（CSS px）；帧耗时超标时自动降档
@@ -62,25 +91,27 @@
 	const INDEX_EVERY = 4; // 每 4 条等高线加粗一条（计曲线）
 	const PAPER_STEP = 40; // 纸面方格间距
 	const PAPER_ALPHA = 0.045;
-	const LINE_ALPHA = 0.11;
-	const INDEX_ALPHA = 0.2;
+	const LINE_ALPHA = 0.14;
+	const INDEX_ALPHA = 0.25;
 	const WELL_AMP = -1.5; // 指针势阱深度（负 = 极小值）
 	const WELL_SIGMA = 0.19; // 指针势阱半径（× unit）
 	const SPOT_RADIUS = 0.62; // 指针聚光半径（× unit）
-	const AGENT_ETAS = [0.62, 1, 1.5]; // 三个粒子的学习率倍率：收敛快慢、过冲程度各不相同
-	const AGENT_ETA = 1.15e5; // 基准学习率（px² · s⁻¹，随 unit² 缩放）
-	const FRICTION_TAU = 0.32; // 动量衰减时间常数（s）
-	const MAX_SPEED = 300; // px/s
-	const SEPARATION = 22; // 粒子互斥半径（px）：一起落进同一个谷时不会完全重叠成一个光点
-	const SEPARATION_PUSH = 1.4e-3; // 互斥强度（梯度单位）
-	const TRAIL_MAX = 150; // 每条轨迹保留的迭代点数
-	const STEP_MS = 130; // 记录一个迭代点的时间间隔
-	const LIFE_MIN = 9_000; // 粒子寿命（ms），到期后在高地重新出发
-	const LIFE_SPAN = 7_000;
-	const RIPPLE_MS = 700;
+	const STARTS = 3; // 每轮的起点数（窄屏减到 2，免得三组轨迹挤成一团）
+	const ITER_DT = 1 / 60; // 优化器每步的固定时长（s）：与刷新率无关，轨迹可复现
+	const MAX_STEP = 16; // 单步位移上限（px），极端地形下的安全阀
+	const TRAIL_EVERY = 2; // 每 2 步记录一个轨迹点（曲线平滑），每 4 个点画一个迭代点
+	const DOT_EVERY = 4;
+	const TRAIL_MAX = 360; // 每条轨迹保留的轨迹点数（一轮 12 秒 = 720 步）
+	const ROUND_MS = 12_000; // 一轮赛跑的时长，到期换起点重跑
+	const RISE_MS = 500; // 开跑淡入
+	const FADE_MS = 1_600; // 收尾淡出
+	const RIPPLE_MS = 700; // 点击涟漪时长
+	const GHOST_ALPHA = 0.2; // 对照轨迹（未选中的方案）
+	const GHOST_HEAD_ALPHA = 0.45;
 
 	const TAU = Math.PI * 2;
-	const BUCKETS = 4; // 轨迹按新旧分几档透明度绘制
+	const BUCKETS = 4; // 高亮轨迹按新旧分几档透明度绘制
+	const OPT_COUNT = HERO_OPTIMIZERS.length;
 
 	interface Blob {
 		u: number;
@@ -103,25 +134,19 @@
 		invR2: number; // 1 / R²
 	}
 
-	interface Agent {
-		x: number;
-		y: number;
-		vx: number;
-		vy: number;
-		eta: number;
-		born: number;
-		life: number;
-		tx: Float32Array;
-		ty: Float32Array;
-		head: number;
-		n: number;
-		lastStep: number;
-	}
-
 	interface Level {
 		L: number;
 		index: boolean;
 		alpha: number;
+	}
+
+	interface Racer {
+		opt: Optimizer;
+		state: OptState;
+		tx: Float32Array;
+		ty: Float32Array;
+		head: number;
+		n: number;
 	}
 
 	interface Ripple {
@@ -130,18 +155,21 @@
 		t0: number;
 	}
 
-	// 地形骨架（归一化坐标）：谷（负）与峰（正）交错，保证画面上同时有若干组嵌套等高线
+	// 地形骨架（归一化坐标）：谷（负）与峰（正）交错。上半部分是标题文字背后的远山，
+	// 下半部分是舞台：峰在上、谷在下，粒子从峰滚进谷。
 	const BLOB_LAYOUT: ReadonlyArray<readonly [u: number, v: number, amp: number, sigma: number]> = [
-		[0.14, 0.5, -1.0, 0.26],
-		[0.33, 0.86, 0.7, 0.22],
-		[0.3, 0.14, 0.55, 0.2],
-		[0.52, 0.42, -1.1, 0.28],
-		[0.7, 0.82, 0.8, 0.24],
-		[0.79, 0.2, -0.8, 0.22],
-		[0.95, 0.6, 0.6, 0.2],
-		[0.56, 1.02, -0.6, 0.2],
-		[0.01, 0.92, 0.5, 0.18],
-		[0.43, 0.66, -0.5, 0.16],
+		[0.2, 0.68, -1.0, 0.26],
+		[0.52, 0.82, -1.1, 0.28],
+		[0.84, 0.64, -0.9, 0.25],
+		[0.37, 0.52, 0.8, 0.22],
+		[0.69, 0.5, 0.7, 0.21],
+		[0.04, 0.94, 0.5, 0.18],
+		[0.96, 0.94, 0.5, 0.18],
+		[0.36, 0.98, 0.4, 0.16],
+		[0.3, 0.16, -0.6, 0.22],
+		[0.72, 0.2, 0.6, 0.22],
+		[0.93, 0.2, -0.5, 0.2],
+		[0.07, 0.24, 0.5, 0.2],
 	];
 
 	const makeBlob = (u: number, v: number, amp: number, sigma: number): Blob => ({
@@ -178,10 +206,13 @@
 		if (!canvas) return; // 不在首页
 		const ctx = canvas.getContext("2d");
 		if (!ctx) return;
+		const wrap = canvas.parentElement;
+		const textBlock = canvas.closest("section")?.querySelector<HTMLElement>("[data-hero-text]");
 
 		let width = 0;
 		let height = 0;
-		let unit = 420; // 地形尺度：所有高斯半径都按它缩放
+		let textH = 0; // 文字块底边（舞台顶边）
+		let unit = 420; // 地形尺度：所有核半径都按它缩放
 		let dpr = 1;
 		let raf = 0;
 		let running = false;
@@ -240,6 +271,11 @@
 			rowMax = new Float32Array(ny);
 		};
 
+		const starts: Vec2[] = [];
+		const racers: Racer[] = [];
+		let active: Racer[] = []; // 本轮参赛的粒子（起点数 × 方案数）
+		let startCount = STARTS;
+
 		const resize = () => {
 			const rect = canvas.getBoundingClientRect();
 			dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -248,6 +284,10 @@
 			canvas.width = Math.max(1, Math.round(width * dpr));
 			canvas.height = Math.max(1, Math.round(height * dpr));
 			unit = Math.min(560, Math.max(260, Math.min(width, height * 1.25)));
+			textH = textBlock ? textBlock.offsetTop + textBlock.offsetHeight : 0;
+			wrap?.style.setProperty("--hero-text-h", `${textH}px`);
+			startCount = width < 600 ? Math.min(2, STARTS) : STARTS;
+			active = racers.slice(0, startCount * OPT_COUNT);
 			buildGrid();
 		};
 		resize();
@@ -266,22 +306,32 @@
 			presence: 0,
 		};
 
-		// ── 优化器 ──
-		const agents: Agent[] = AGENT_ETAS.map((k) => ({
-			x: 0,
-			y: 0,
-			vx: 0,
-			vy: 0,
-			eta: k,
-			born: 0,
-			life: LIFE_MIN,
-			tx: new Float32Array(TRAIL_MAX),
-			ty: new Float32Array(TRAIL_MAX),
-			head: 0,
-			n: 0,
-			lastStep: 0,
-		}));
+		// ── 赛跑 ──
+		// 当前选中的方案：先看单选框（选择器可能已经按上次的选择恢复），之后由事件更新
+		const checkedId = document.querySelector<HTMLInputElement>(
+			"input[name='hero-optimizer']:checked",
+		)?.value;
+		let selected = Math.max(
+			0,
+			HERO_OPTIMIZERS.findIndex((o) => o.id === (checkedId ?? HERO_DEFAULT_OPTIMIZER)),
+		);
+		for (let s = 0; s < STARTS; s++) {
+			for (const opt of HERO_OPTIMIZERS) {
+				racers.push({
+					opt,
+					state: { x: 0, y: 0, vx: 0, vy: 0, mx: 0, my: 0, sx: 0, sy: 0, t: 0 },
+					tx: new Float32Array(TRAIL_MAX),
+					ty: new Float32Array(TRAIL_MAX),
+					head: 0,
+					n: 0,
+				});
+			}
+		}
 		const ripples: Ripple[] = [];
+		const g: Vec2 = { x: 0, y: 0 };
+		let roundStart = 0;
+		let iter = 0; // 本轮已迭代步数
+		let acc = 0; // 尚未消耗的时间（s）
 
 		const layoutBlobs = (t: number) => {
 			for (const b of blobs) {
@@ -310,111 +360,104 @@
 			return f;
 		};
 
-		const pushTrail = (a: Agent, x: number, y: number) => {
-			if (a.n < TRAIL_MAX) {
-				const idx = (a.head + a.n) % TRAIL_MAX;
-				a.tx[idx] = x;
-				a.ty[idx] = y;
-				a.n++;
-			} else {
-				a.tx[a.head] = x;
-				a.ty[a.head] = y;
-				a.head = (a.head + 1) % TRAIL_MAX;
-			}
-		};
-
-		const spawn = (a: Agent, x: number, y: number, now: number) => {
-			const ang = Math.random() * TAU;
-			a.x = x;
-			a.y = y;
-			a.vx = Math.cos(ang) * 24;
-			a.vy = Math.sin(ang) * 24;
-			a.born = now;
-			a.life = LIFE_MIN + Math.random() * LIFE_SPAN;
-			a.head = 0;
-			a.n = 0;
-			a.lastStep = now;
-			a.eta = AGENT_ETA * AGENT_ETAS[agents.indexOf(a)]! * (unit / 525) ** 2;
-			pushTrail(a, x, y);
-		};
-
-		const crowded = (x: number, y: number, self: Agent) => {
-			const min = 0.3 * unit;
-			for (const o of agents) {
-				if (o !== self && Math.hypot(o.x - x, o.y - y) < min) return true;
-			}
-			return false;
-		};
-
-		// 在若干随机点里挑地势最高的一处出发：路径最长，滚落最明显；
-		// 同时避开其他粒子，免得三个都挤进同一个谷
-		const spawnHigh = (a: Agent, now: number) => {
-			let best = Number.NEGATIVE_INFINITY;
-			let bx = width / 2;
-			let by = height / 2;
-			for (let k = 0; k < 14; k++) {
-				const x = (0.06 + Math.random() * 0.88) * width;
-				const y = (0.12 + Math.random() * 0.76) * height;
-				const f = fieldAt(x, y) - (crowded(x, y, a) ? 10 : 0);
-				if (f > best) {
-					best = f;
-					bx = x;
-					by = y;
-				}
-			}
-			spawn(a, bx, by, now);
-		};
-
-		const spawnAt = (x: number, y: number, now: number) => {
-			let pick = agents[0]!;
-			for (const a of agents) {
-				if (a.born + a.life - now < pick.born + pick.life - now) pick = a;
-			}
-			spawn(pick, x, y, now);
-			ripples.push({ x, y, t0: now });
-			if (ripples.length > 4) ripples.shift();
-		};
-
-		// 带动量的梯度下降：v ← v·e^(−dt/τ) − η∇L·dt
-		const stepAgent = (a: Agent, dt: number, now: number) => {
+		const gradAt: GradFn = (x, y, out) => {
 			let gx = 0;
 			let gy = 0;
 			for (const b of blobs) {
 				if (b.ampNow === 0) continue;
-				const dx = a.x - b.cx;
-				const dy = a.y - b.cy;
+				const dx = x - b.cx;
+				const dy = y - b.cy;
 				const q = 1 - (dx * dx + dy * dy) * b.invR2;
 				if (q <= 0) continue;
 				const e = b.ampNow * q * q * 6 * b.invR2;
 				gx -= dx * e;
 				gy -= dy * e;
 			}
-			// 粒子之间的一点互斥（相当于加了一项正则），避免三者叠在一起
-			for (const o of agents) {
-				if (o === a) continue;
-				const dx = a.x - o.x;
-				const dy = a.y - o.y;
-				const d = Math.hypot(dx, dy);
-				if (d >= SEPARATION || d < 1e-3) continue;
-				const push = (SEPARATION_PUSH * (1 - d / SEPARATION) ** 2) / d;
-				gx -= dx * push;
-				gy -= dy * push;
-			}
-			const damp = Math.exp(-dt / FRICTION_TAU);
-			a.vx = a.vx * damp - a.eta * gx * dt;
-			a.vy = a.vy * damp - a.eta * gy * dt;
-			const speed = Math.hypot(a.vx, a.vy);
-			if (speed > MAX_SPEED) {
-				a.vx *= MAX_SPEED / speed;
-				a.vy *= MAX_SPEED / speed;
-			}
-			a.x += a.vx * dt;
-			a.y += a.vy * dt;
-			if (now - a.lastStep >= STEP_MS) {
-				a.lastStep = now;
-				pushTrail(a, a.x, a.y);
+			out.x = gx;
+			out.y = gy;
+		};
+
+		const pushTrail = (r: Racer, x: number, y: number) => {
+			if (r.n < TRAIL_MAX) {
+				const idx = (r.head + r.n) % TRAIL_MAX;
+				r.tx[idx] = x;
+				r.ty[idx] = y;
+				r.n++;
+			} else {
+				r.tx[r.head] = x;
+				r.ty[r.head] = y;
+				r.head = (r.head + 1) % TRAIL_MAX;
 			}
 		};
+
+		// 挑三个起点：都落在舞台里的山坡上（滚落路径最长），坡度要够陡（山顶附近梯度趋零，
+		// 自适应方法会在那里打转），彼此拉开距离（每组六条轨迹各自成簇）
+		const pickStarts = () => {
+			starts.length = 0;
+			const y0 = Math.min(textH + 0.09 * unit, height * 0.62);
+			const y1 = height - 0.12 * unit;
+			for (let k = 0; k < startCount; k++) {
+				let best = Number.NEGATIVE_INFINITY;
+				let bx = width / 2;
+				let by = (y0 + y1) / 2;
+				for (let c = 0; c < 40; c++) {
+					const x = (0.06 + Math.random() * 0.88) * width;
+					const y = y0 + Math.random() * Math.max(24, y1 - y0);
+					gradAt(x, y, g);
+					let score = fieldAt(x, y) - (Math.hypot(g.x, g.y) < 1.5e-3 ? 1 : 0);
+					for (const s of starts) {
+						if (Math.hypot(s.x - x, s.y - y) < 0.3 * width) score -= 2;
+					}
+					if (score > best) {
+						best = score;
+						bx = x;
+						by = y;
+					}
+				}
+				starts.push({ x: bx, y: by });
+			}
+		};
+
+		// 所有方案从同一组起点同时出发
+		const beginRound = (now: number) => {
+			roundStart = now;
+			iter = 0;
+			acc = 0;
+			for (let s = 0; s < startCount; s++) {
+				for (let o = 0; o < OPT_COUNT; o++) {
+					const r = racers[s * OPT_COUNT + o]!;
+					const st = r.state;
+					st.x = starts[s]!.x;
+					st.y = starts[s]!.y;
+					st.vx = st.vy = st.mx = st.my = st.sx = st.sy = 0;
+					st.t = 0;
+					r.head = 0;
+					r.n = 0;
+					pushTrail(r, st.x, st.y);
+				}
+			}
+		};
+
+		const iterate = () => {
+			iter++;
+			for (const r of active) {
+				const st = r.state;
+				const px = st.x;
+				const py = st.y;
+				gradAt(px, py, g);
+				r.opt.step(st, gradAt, g);
+				const jump = Math.hypot(st.x - px, st.y - py);
+				if (jump > MAX_STEP) {
+					st.x = px + ((st.x - px) * MAX_STEP) / jump;
+					st.y = py + ((st.y - py) * MAX_STEP) / jump;
+				}
+				if (iter % TRAIL_EVERY === 0) pushTrail(r, st.x, st.y);
+			}
+		};
+
+		const roundEnv = (now: number) =>
+			Math.min(1, (now - roundStart) / RISE_MS) *
+			Math.min(1, Math.max(0, (roundStart + ROUND_MS - now) / FADE_MS));
 
 		const update = (now: number, dt: number) => {
 			// 指针：只有指针动过的帧才读一次布局，避免热路径上的强制同步布局
@@ -423,7 +466,7 @@
 				const rect = canvas.getBoundingClientRect();
 				const x = pointer.cx - rect.left;
 				const y = pointer.cy - rect.top;
-				pointer.inside = x >= 0 && y >= 0 && x <= rect.width && y <= rect.height;
+				pointer.inside = x >= 0 && y >= textH && x <= rect.width && y <= rect.height;
 				if (pointer.inside) {
 					pointer.tx = x;
 					pointer.ty = y;
@@ -443,10 +486,19 @@
 			pointer.y += (pointer.ty - pointer.y) * follow;
 
 			layoutBlobs(now / 1000);
-			for (const a of agents) {
-				if (now - a.born > a.life) spawnHigh(a, now);
-				stepAgent(a, dt, now);
+			if (now - roundStart >= ROUND_MS) {
+				pickStarts();
+				beginRound(now);
 			}
+			// 固定步长迭代：60Hz 每帧一步，120Hz 每两帧一步，轨迹与刷新率无关
+			acc += dt;
+			let steps = 0;
+			while (acc >= ITER_DT && steps < 5) {
+				iterate();
+				acc -= ITER_DT;
+				steps++;
+			}
+			if (steps === 5) acc = 0; // 掉帧太多就丢掉欠账，不追帧
 			for (let i = ripples.length - 1; i >= 0; i--) {
 				if (now - ripples[i]!.t0 > RIPPLE_MS) ripples.splice(i, 1);
 			}
@@ -562,13 +614,37 @@
 			}
 		};
 
-		const drawAgent = (a: Agent, now: number) => {
-			const env =
-				Math.min(1, (now - a.born) / 600) * Math.min(1, (a.born + a.life - now) / 1800);
-			if (env <= 0) return;
+		const tracePath = (r: Racer) => {
+			ctx.beginPath();
+			for (let k = 0; k < r.n; k++) {
+				const idx = (r.head + k) % TRAIL_MAX;
+				const x = r.tx[idx]!;
+				const y = r.ty[idx]!;
+				if (k === 0) ctx.moveTo(x, y);
+				else ctx.lineTo(x, y);
+			}
+			ctx.lineTo(r.state.x, r.state.y);
+		};
+
+		// 对照轨迹（未选中的方案）：墨色细线 + 小圆点，不抢戏
+		const drawGhost = (r: Racer, env: number) => {
+			ctx.strokeStyle = colorInk;
+			ctx.fillStyle = colorInk;
+			ctx.lineWidth = 1;
+			ctx.globalAlpha = env * GHOST_ALPHA;
+			tracePath(r);
+			ctx.stroke();
+			ctx.globalAlpha = env * GHOST_HEAD_ALPHA;
+			ctx.beginPath();
+			ctx.arc(r.state.x, r.state.y, 1.6, 0, TAU);
+			ctx.fill();
+		};
+
+		// 选中的方案：accent 轨迹 + 逐步迭代点 + 发光粒子
+		const drawSelected = (r: Racer, env: number) => {
 			ctx.strokeStyle = colorAccent;
 			ctx.fillStyle = colorAccent;
-			const n = a.n;
+			const n = r.n;
 			for (let b = 0; b < BUCKETS; b++) {
 				const k0 = Math.floor((b * (n - 1)) / BUCKETS);
 				const k1 = Math.floor(((b + 1) * (n - 1)) / BUCKETS);
@@ -577,44 +653,45 @@
 				// 轨迹线
 				ctx.beginPath();
 				for (let k = k0; k <= k1; k++) {
-					const idx = (a.head + k) % TRAIL_MAX;
-					const x = a.tx[idx]!;
-					const y = a.ty[idx]!;
+					const idx = (r.head + k) % TRAIL_MAX;
+					const x = r.tx[idx]!;
+					const y = r.ty[idx]!;
 					if (k === k0) ctx.moveTo(x, y);
 					else ctx.lineTo(x, y);
 				}
-				if (b === BUCKETS - 1) ctx.lineTo(a.x, a.y);
-				ctx.lineWidth = 1.1;
-				ctx.globalAlpha = env * 0.34 * q * q;
+				if (b === BUCKETS - 1) ctx.lineTo(r.state.x, r.state.y);
+				ctx.lineWidth = 1.2;
+				ctx.globalAlpha = env * 0.4 * q * q;
 				ctx.stroke();
 				// 迭代点：间距就是步长，坡越陡步越大
 				ctx.beginPath();
-				for (let k = k0; k <= k1; k++) {
-					const idx = (a.head + k) % TRAIL_MAX;
-					const x = a.tx[idx]!;
-					const y = a.ty[idx]!;
-					ctx.moveTo(x + 1.2, y);
-					ctx.arc(x, y, 1.2, 0, TAU);
+				for (let k = k0 - (k0 % DOT_EVERY); k <= k1; k += DOT_EVERY) {
+					if (k < 0) continue;
+					const idx = (r.head + k) % TRAIL_MAX;
+					const x = r.tx[idx]!;
+					const y = r.ty[idx]!;
+					ctx.moveTo(x + 1.3, y);
+					ctx.arc(x, y, 1.3, 0, TAU);
 				}
-				ctx.globalAlpha = env * (0.1 + 0.6 * q * q);
+				ctx.globalAlpha = env * (0.12 + 0.62 * q * q);
 				ctx.fill();
 			}
 			// 粒子：柔光 + 实心核
-			const halo = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, 14);
+			const halo = ctx.createRadialGradient(r.state.x, r.state.y, 0, r.state.x, r.state.y, 14);
 			halo.addColorStop(0, withAlpha(colorAccent, 0.4));
 			halo.addColorStop(1, withAlpha(colorAccent, 0));
 			ctx.globalAlpha = env;
 			ctx.fillStyle = halo;
 			ctx.beginPath();
-			ctx.arc(a.x, a.y, 14, 0, TAU);
+			ctx.arc(r.state.x, r.state.y, 14, 0, TAU);
 			ctx.fill();
 			ctx.fillStyle = colorAccent;
 			ctx.beginPath();
-			ctx.arc(a.x, a.y, 2.2, 0, TAU);
+			ctx.arc(r.state.x, r.state.y, 2.3, 0, TAU);
 			ctx.fill();
 		};
 
-		const draw = (now: number) => {
+		const draw = (now: number, env: number) => {
 			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 			ctx.clearRect(0, 0, width, height);
 			ctx.lineCap = "round";
@@ -670,8 +747,22 @@
 				}
 			}
 
-			// 4) 优化器轨迹与粒子
-			for (const a of agents) drawAgent(a, now);
+			// 4) 赛跑：起点标记 → 对照轨迹 → 选中的方案
+			ctx.strokeStyle = colorInk;
+			ctx.lineWidth = 1;
+			ctx.globalAlpha = env * 0.4;
+			ctx.beginPath();
+			for (const s of starts) {
+				ctx.moveTo(s.x + 3.5, s.y);
+				ctx.arc(s.x, s.y, 3.5, 0, TAU);
+			}
+			ctx.stroke();
+			for (const r of active) {
+				if (r.opt !== HERO_OPTIMIZERS[selected]) drawGhost(r, env);
+			}
+			for (const r of active) {
+				if (r.opt === HERO_OPTIMIZERS[selected]) drawSelected(r, env);
+			}
 
 			// 5) 点击涟漪
 			for (const r of ripples) {
@@ -687,17 +778,17 @@
 			ctx.globalAlpha = 1;
 		};
 
-		// 减少动态效果：只画静态一帧（地形固定，轨迹预演到收敛）
+		// 减少动态效果：只画静态一帧（地形固定，一轮赛跑预演到结束）
 		const drawStatic = () => {
 			pointer.presence = 0;
 			layoutBlobs(0);
-			for (const a of agents) {
-				spawnHigh(a, 0);
-				a.born = -1e9;
-				a.life = 1e12;
-				for (let k = 1; k <= 480; k++) stepAgent(a, 1 / 60, (k * 1000) / 60);
-			}
-			draw(0);
+			const stale =
+				starts.length !== startCount ||
+				starts.some((s) => s.y < textH || s.y > height || s.x > width);
+			if (stale) pickStarts();
+			beginRound(0);
+			for (let k = 0; k < (ROUND_MS / 1000) * 60; k++) iterate();
+			draw(0, 1);
 		};
 
 		// ── 循环 ──
@@ -720,7 +811,7 @@
 			const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
 			last = now;
 			update(now, dt);
-			draw(now);
+			draw(now, roundEnv(now));
 			// 自适应降档：持续超预算就放粗采样网格（只降不升，避免来回抖动）
 			ema = ema * 0.9 + (performance.now() - t0) * 0.1;
 			if (ema > 6 && tier < CELL_TIERS.length - 1) {
@@ -757,19 +848,39 @@
 		const onPointerDown = (e: PointerEvent) => {
 			if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
 			const target = e.target instanceof Element ? e.target : null;
-			if (target?.closest("a, button, input, textarea, select, summary, [role='button']")) return;
+			if (target?.closest("a, button, input, textarea, select, summary, label, [role='button']")) return;
 			const rect = canvas.getBoundingClientRect();
 			const x = e.clientX - rect.left;
 			const y = e.clientY - rect.top;
-			if (x < 0 || y < 0 || x > rect.width || y > rect.height) return;
+			if (x < 0 || y < textH || x > rect.width || y > rect.height) return;
 			track(e);
-			if (running) spawnAt(x, y, performance.now());
+			if (!running) return;
+			// 把离点击处最近的起点挪过来，整轮重新开跑
+			let nearest = 0;
+			for (let i = 1; i < starts.length; i++) {
+				if (Math.hypot(starts[i]!.x - x, starts[i]!.y - y) < Math.hypot(starts[nearest]!.x - x, starts[nearest]!.y - y)) {
+					nearest = i;
+				}
+			}
+			starts[nearest] = { x, y };
+			beginRound(performance.now());
+			ripples.push({ x, y, t0: performance.now() });
+			if (ripples.length > 4) ripples.shift();
 		};
 		const onPointerUp = (e: PointerEvent) => {
 			if (e.pointerType !== "mouse") pointer.inside = false; // 手指抬起即离开
 		};
 		const onPointerLeave = () => {
 			pointer.inside = false;
+		};
+		// 换方案：同一组起点重新开跑，读者看到的是"同一段山坡、不同的走法"
+		const onOptimizer = (e: Event) => {
+			const id = (e as CustomEvent<{ id?: string }>).detail?.id;
+			const index = HERO_OPTIMIZERS.findIndex((o) => o.id === id);
+			if (index < 0 || index === selected) return;
+			selected = index;
+			if (running && starts.length > 0) beginRound(performance.now());
+			else if (!running) drawStatic();
 		};
 		const onVisibility = () => (document.hidden ? stop() : start());
 		const onThemeChange = () => {
@@ -790,6 +901,10 @@
 				start();
 			}
 		};
+		const onResize = () => {
+			resize();
+			if (!running) drawStatic();
+		};
 
 		const io = new IntersectionObserver((entries) => {
 			inView = entries[0]?.isIntersecting ?? true;
@@ -798,11 +913,9 @@
 		});
 		io.observe(canvas);
 
-		const ro = new ResizeObserver(() => {
-			resize();
-			if (!running) drawStatic();
-		});
+		const ro = new ResizeObserver(onResize);
 		ro.observe(canvas);
+		if (textBlock) ro.observe(textBlock); // 文字换行变化会改变舞台高度
 
 		window.addEventListener("pointermove", track, { passive: true });
 		window.addEventListener("pointerdown", onPointerDown, { passive: true });
@@ -812,17 +925,14 @@
 		document.documentElement.addEventListener("pointerleave", onPointerLeave);
 		document.addEventListener("visibilitychange", onVisibility);
 		document.addEventListener("theme-applied", onThemeChange);
+		document.addEventListener("hero-optimizer-change", onOptimizer);
 		reducedMotion.addEventListener("change", onMotionChange);
 
 		if (reducedMotion.matches) {
 			drawStatic(); // 静态一帧，不开启动画循环
 		} else {
-			// 错开寿命，三个粒子轮流重生，画面上始终有轨迹在走
-			const now = performance.now();
-			agents.forEach((a, k) => {
-				spawnHigh(a, now);
-				a.born = now - k * 4_500;
-			});
+			pickStarts();
+			beginRound(performance.now());
 			start();
 		}
 
@@ -839,6 +949,7 @@
 			document.documentElement.removeEventListener("pointerleave", onPointerLeave);
 			document.removeEventListener("visibilitychange", onVisibility);
 			document.removeEventListener("theme-applied", onThemeChange);
+			document.removeEventListener("hero-optimizer-change", onOptimizer);
 			reducedMotion.removeEventListener("change", onMotionChange);
 		};
 	}
