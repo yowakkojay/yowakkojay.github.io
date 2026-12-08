@@ -93,6 +93,7 @@
 	import {
 		HERO_DEFAULT_OPTIMIZER,
 		HERO_OPTIMIZERS,
+		heroEps,
 		type GradFn,
 		type Optimizer,
 		type OptState,
@@ -302,6 +303,7 @@
 		let height = 0;
 		let textH = 0; // 文字块底边（舞台顶边）
 		let unit = 420; // 地形尺度：所有核半径都按它缩放
+		let optEps = heroEps(unit); // 梯度的下限：RMSProp 靠它在谷底停下，随 unit 缩放
 		let dpr = 1;
 		let raf = 0;
 		let running = false;
@@ -374,6 +376,7 @@
 				layer.height = Math.max(1, Math.round(height * dpr));
 			}
 			unit = Math.min(560, Math.max(260, Math.min(width, height * 1.25)));
+			optEps = heroEps(unit);
 			textH = textBlock ? textBlock.offsetTop + textBlock.offsetHeight : 0;
 			wrap?.style.setProperty("--hero-text-h", `${textH}px`);
 			const next = width < 600 ? Math.min(2, STARTS) : STARTS;
@@ -554,7 +557,7 @@
 				const px = st.x;
 				const py = st.y;
 				gradAt(px, py, g);
-				r.opt.step(st, gradAt, g);
+				r.opt.step(st, gradAt, g, optEps);
 				const jump = Math.hypot(st.x - px, st.y - py);
 				if (jump > MAX_STEP) {
 					st.x = px + ((st.x - px) * MAX_STEP) / jump;
