@@ -69,7 +69,7 @@
 	// 数学意象，也是这本实验笔记本的扉页版画。
 	//
 	//  · 地形：若干缓慢游走的钟形峰/谷核（紧支撑，(1 − r²/R²)³）叠加成标量场 L(θ)，
-	//          逐帧提取 23 条等高线
+	//          取 23 条等高线（WebGL 逐像素算，Canvas 2D 提取折线）
 	//  · 赛跑：每轮从三个高地同时出发六种梯度下降方案（SGD / Momentum / Nesterov /
 	//          AdaGrad / RMSProp / Adam，见 data/heroOptimizers.ts）。选中的方案用 accent
 	//          高亮，其余五种留淡色轨迹做对照——同一段山坡，不同算法走出不同的路
@@ -83,8 +83,9 @@
 	// 画布每次清空重绘（无残影堆积），因此可以无限期流畅运行。
 	//
 	// 绘制有两条路，画出来的东西一样（无风扇的机器上，这块画布是整页最贵的东西）：
-	//  · WebGL（utils/heroGl.ts）：地形缓存成纹理按低频刷新，轨迹与指针聚光全在 GPU 上算，主线程每帧
-	//    只填一小块 uniform、发几次绘制，工作量与线段数无关——逐帧出画，不限帧。
+	//  · WebGL（utils/heroGl.ts）：地形、轨迹全在 GPU 上算，主线程每帧只填一小块 uniform、发几次绘制，
+	//    工作量与线段数无关——逐帧出画，不限帧。地形核的场值每隔 TERRAIN_SPAN 模拟秒才累加进纹理，
+	//    等高线每帧在相邻两张快照之间插值着色，跟得上刷新率。
 	//  · Canvas 2D（拿不到 WebGL 时）：每帧要在 CPU 上重建几千条线段的路径，开销随刷新率线性涨，
 	//    于是限帧到 60 帧/秒上下（utils/framePacer.ts）、地形层低频重绘、等高线只走各自跨过的格子
 	//    （utils/heroContours.ts）。
@@ -107,7 +108,13 @@
 		createContourBuckets,
 		traceContour,
 	} from "@/utils/heroContours";
-	import { createHeroGlRenderer, type GlConfig, type GlFrame, type GlRipple } from "@/utils/heroGl";
+	import {
+		createHeroGlRenderer,
+		type GlBlob,
+		type GlConfig,
+		type GlFrame,
+		type GlRipple,
+	} from "@/utils/heroGl";
 
 	// ───────────────────────── 调参区 ─────────────────────────
 	const CELL_TIERS = [5, 8, 12]; // 等高线采样格距（CSS px）；帧耗时超标时自动降档
@@ -136,6 +143,7 @@
 	const GHOST_ALPHA = 0.2; // 对照轨迹（未选中的方案）
 	const GHOST_HEAD_ALPHA = 0.45;
 	const TERRAIN_MS = 50; // 地形层的重绘间隔（ms；1× 下每秒 20 次，倍速越快间隔越短）
+	const TERRAIN_SPAN = TERRAIN_MS / 1000; // 同一个间隔换成模拟时长（s）：WebGL 的场快照按它排期
 
 	const TAU = Math.PI * 2;
 	const BUCKETS = 4; // 高亮轨迹按新旧分几档透明度绘制
@@ -315,7 +323,7 @@
 			const styles = getComputedStyle(proxy);
 			colorInk = styles.color || colorInk;
 			colorAccent = styles.backgroundColor || colorAccent;
-			terrainStale = true;
+			if (!gl) terrainStale = true; // WebGL 下地形逐帧现算，换色不必重算场快照
 		};
 		readColors();
 
@@ -368,8 +376,17 @@
 			unit = Math.min(560, Math.max(260, Math.min(width, height * 1.25)));
 			textH = textBlock ? textBlock.offsetTop + textBlock.offsetHeight : 0;
 			wrap?.style.setProperty("--hero-text-h", `${textH}px`);
-			startCount = width < 600 ? Math.min(2, STARTS) : STARTS;
-			active = racers.slice(0, startCount * OPT_COUNT);
+			const next = width < 600 ? Math.min(2, STARTS) : STARTS;
+			active = racers.slice(0, next * OPT_COUNT);
+			// 跨过窄屏断点：起点数变了，这一轮从头开跑。否则新加入的粒子带着上一轮留下的状态（没跑过的
+			// 停在原点），轨迹里混着没写过的 (0,0)，画出来是从左上角连出来的直线。第一次 resize() 跑在建
+			// racers 之前，那时 pickStarts 还不存在，跳过
+			if (next !== startCount && racers.length > 0) {
+				startCount = next;
+				pickStarts();
+				beginRound();
+			}
+			startCount = next;
 			buildGrid();
 		};
 		resize();
@@ -412,6 +429,9 @@
 				});
 			}
 		}
+		// 上面第一次 resize() 跑在建 racers 之前，active 还是空的，而 ResizeObserver 的首次回调要到
+		// 下一帧才来。第一帧就得有参赛粒子，不能等
+		active = racers.slice(0, startCount * OPT_COUNT);
 		const ripples: Ripple[] = [];
 		const g: Vec2 = { x: 0, y: 0 };
 		let speed = readHeroSpeed(); // 模拟时钟倍率（外观设置 → localStorage）
@@ -420,12 +440,14 @@
 		let iter = 0; // 本轮已迭代步数
 		let acc = 0; // 尚未消耗的模拟时间（s）
 
+		// 地形核在 t 时刻的位置与幅度：模拟时间的闭式函数，没有累积漂移
+		const poseAt = (b: Blob, t: number, out: { cx: number; cy: number; ampNow: number }) => {
+			out.cx = b.u * width + Math.cos(b.wu * t + b.pu) * b.ru * unit;
+			out.cy = b.v * height + Math.sin(b.wv * t + b.pv) * b.rv * unit;
+			out.ampNow = b.amp * (0.86 + 0.14 * Math.sin(b.wa * t + b.pa));
+		};
 		const layoutBlobs = (t: number) => {
-			for (const b of blobs) {
-				b.cx = b.u * width + Math.cos(b.wu * t + b.pu) * b.ru * unit;
-				b.cy = b.v * height + Math.sin(b.wv * t + b.pv) * b.rv * unit;
-				b.ampNow = b.amp * (0.86 + 0.14 * Math.sin(b.wa * t + b.pa));
-			}
+			for (let i = 0; i < BLOB_LAYOUT.length; i++) poseAt(blobs[i]!, t, blobs[i]!);
 			well.cx = pointer.x;
 			well.cy = pointer.y;
 			well.ampNow = WELL_AMP * pointer.presence;
@@ -600,6 +622,8 @@
 
 		// ── WebGL 绘制 ──
 		const glRipples: GlRipple[] = [];
+		// 下一张场快照（simT + TERRAIN_SPAN 时刻）用的核，每帧现算
+		const blobsNext: GlBlob[] = BLOB_LAYOUT.map(() => ({ cx: 0, cy: 0, ampNow: 0, invR2: 0 }));
 		// 复用的帧描述：每帧只改数值，不新建对象
 		const glFrame: GlFrame = {
 			width: 0,
@@ -610,12 +634,13 @@
 			pointerY: 0,
 			presence: 0,
 			env: 1,
-			now: 0,
-			terrainEvery: TERRAIN_MS,
+			simT: 0,
+			terrainSpan: TERRAIN_SPAN,
 			terrainDirty: true,
 			ink: "",
 			accent: "",
 			blobs,
+			blobsNext,
 			starts,
 			racers,
 			activeCount: 0,
@@ -637,8 +662,11 @@
 			f.accent = colorAccent;
 			f.activeCount = active.length;
 			f.selected = selected;
-			f.now = now;
-			f.terrainEvery = TERRAIN_MS / speed; // 地形缓存的整幅重画间隔，与 Canvas 2D 的地形层同一个节奏
+			f.simT = simT;
+			for (let i = 0; i < blobsNext.length; i++) {
+				poseAt(blobs[i]!, simT + TERRAIN_SPAN, blobsNext[i]!);
+				blobsNext[i]!.invR2 = blobs[i]!.invR2;
+			}
 			f.terrainDirty = terrainStale;
 			terrainStale = false;
 			glRipples.length = 0;
@@ -867,7 +895,8 @@
 		// 减少动态效果：只画静态一帧（地形固定，一轮赛跑预演到结束）
 		const drawStatic = () => {
 			pointer.presence = 0;
-			layoutBlobs(0);
+			simT = 0;
+			layoutBlobs(simT);
 			const stale =
 				starts.length !== startCount ||
 				starts.some((s) => s.y < textH || s.y > height || s.x > width);

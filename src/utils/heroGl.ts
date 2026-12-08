@@ -8,15 +8,14 @@
 // 每帧：
 //   · 轨迹：三角形带 + 斜接接头画折线（点存在一张纹理里，只在追加轨迹点时上传），实例化的小四边形
 //     画起点环、迭代点、粒子、光晕、涟漪；
-//   · 地形：把缓存纹理垫到轨迹之下（"画在已有内容下面"的混合模式，与原先两层画布的叠加顺序一致）。
+//   · 地形：逐像素现算（纸面方格 + 等高线 + 指针势阱与聚光），垫到轨迹之下（"画在已有内容下面"的
+//     混合模式，与原先两层画布的叠加顺序一致）。地形跟着帧率走，等高线不会一格一格地跳。
 //
-// 地形缓存（纸面方格、等高线）不每帧重算——地形每秒只挪几个像素，整幅逐像素重算是这块画布在 GPU 上
-// 最贵的一遍，而切换渲染目标本身也有固定开销。到点（调用方按动画倍速给出间隔）、换色、改尺寸、上下文
-// 恢复时才重画，每帧只是把它垫到轨迹之下。指针势阱与聚光跟着指针走，不进缓存：合成的那一遍只在指针
-// 周围（势阱支撑半径与聚光半径里较大的那个）逐像素现算，其余像素直接取缓存。重画分两遍：
-//   场：把 12 个地形核的场值与梯度算进一张低分辨率半浮点纹理。核的支撑半径不小于 40px，
-//      2px 一个采样再双线性插值，比原先 5px 网格上的 marching squares 还准；
-//   地形：逐像素查场纹理，算等高线与纸面方格，写进缓存纹理。
+// 地形不直接逐像素累加 12 个核：场值与梯度先算进纹理，地形那一遍只查表。场纹理不每帧重算——累加核是
+// 这几遍里最贵的一遍，而切换渲染目标本身也有固定开销。按模拟时钟每隔一段（调用方给的 terrainSpan，
+// 1× 下每秒 20 次）重算一次，一次写两张快照（当前时刻、下一段的终点），地形那一遍按模拟时间在两张之间
+// 插值：场在这么短的一段里近似线性变化，实测插出来的地形与逐帧重算只差约 1.5ms 的漂移（一段位移的
+// 3% 上下），重算那一刻也不跳变。
 //
 // 拿不到 WebGL2 或渲染不了半浮点纹理时 create 返回 null，调用方退回 Canvas 2D。样式数字由调用方
 // 通过 GlConfig 传进来（烘焙进着色器），和 Canvas 2D 版用的是同一组常量。
@@ -55,16 +54,19 @@ export interface GlFrame {
 	presence: number;
 	/** 本轮的淡入 / 淡出 */
 	env: number;
-	/** 当前时刻（ms）与地形缓存的整幅重画间隔（ms）；地形只按这个节奏更新 */
-	now: number;
-	terrainEvery: number;
-	/** 颜色、尺寸刚变过，或停过一阵画布内容不保证还在：这一帧整幅重画地形 */
+	/** 模拟时钟（s）。地形是它的闭式函数，场快照按它排期、按它插值，与刷新率、掉帧无关 */
+	simT: number;
+	/** 相邻两张场快照间隔的模拟时长（s） */
+	terrainSpan: number;
+	/** 强制这一帧重算场快照（停过一阵、上下文刚恢复） */
 	terrainDirty: boolean;
 	/** CSS 颜色串；变了才会重新解析 */
 	ink: string;
 	accent: string;
 	/** 前 12 个是地形核，最后一个是当前帧的指针势阱 */
 	blobs: readonly GlBlob[];
+	/** 地形核在 simT + terrainSpan 时刻的位置与幅度（下一张场快照用） */
+	blobsNext: readonly GlBlob[];
 	starts: readonly { x: number; y: number }[];
 	racers: readonly GlRacer[];
 	activeCount: number;
@@ -130,6 +132,8 @@ const layout = (cfg: GlConfig) => {
 	const ripples = block(starts.ofs + starts.n, cfg.maxRipples * 4);
 	const blobs = block(ripples.ofs + ripples.n, BLOBS * 4);
 	const levelStyle = block(blobs.ofs + blobs.n, cfg.levels.length * 4);
+	const blobsNext = block(levelStyle.ofs + levelStyle.n, BLOBS * 4);
+	const blend = block(blobsNext.ofs + blobsNext.n, 4);
 	return {
 		view,
 		pointer,
@@ -142,7 +146,9 @@ const layout = (cfg: GlConfig) => {
 		ripples,
 		blobs,
 		levelStyle,
-		total: levelStyle.ofs + levelStyle.n,
+		blobsNext,
+		blend,
+		total: blend.ofs + blend.n,
 	};
 };
 type Layout = ReturnType<typeof layout>;
@@ -152,7 +158,6 @@ const float = (x: number) => x.toFixed(4);
 const sources = (cfg: GlConfig) => {
 	const racers = cfg.maxStarts * cfg.optCount;
 	const levels = cfg.levels.length;
-	const level = `${float(cfg.levelMin)} + float(k) * ${float(cfg.levelStep)}`;
 	// 各个着色器共用的一块 uniform：每帧由主线程整块写入。GLSL ES 3.00 不支持在声明里写 binding，
 	// 用的是 uniform 块的默认槽位 0（JS 里把缓冲绑到 0 号槽即可）
 	const common = `layout(std140) uniform Frame {
@@ -167,6 +172,8 @@ const sources = (cfg: GlConfig) => {
 	vec4 uRipples[${cfg.maxRipples}];
 	vec4 uBlobs[${BLOBS}];
 	vec2 uLevelStyle[${levels}]; // width, alpha
+	vec4 uBlobsNext[${BLOBS}]; // 下一张场快照的核
+	vec4 uBlend; // x: 两张场快照之间的插值系数
 };`;
 	const header = `#version 300 es
 precision highp float;
@@ -185,26 +192,32 @@ void main() {
 	gl_Position = vec4(corner, 0.0, 1.0);
 }`;
 	// 场纹理这一遍不折 y：渲染进纹理的片元按 gl_FragCoord 行号落到纹理的同一行，地形那一遍按同一个行序
-	// 取回来，两边抵消，场值自然是对得上的
+	// 取回来，两边抵消，场值自然是对得上的。一次写两张快照（多渲染目标）：当前时刻的，与下一段终点的
 	const field = `${header}
 ${common}
 uniform vec2 uFieldSize; // 场纹理的像素数
-out vec4 outColor;
+layout(location = 0) out vec4 outNow;
+layout(location = 1) out vec4 outNext;
+// 一个紧支撑核 (1 − r²/R²)³ 的贡献：场值与梯度。核外为 0
+vec3 kernel(vec2 d, vec4 b) {
+	float q = 1.0 - dot(d, d) * b.w;
+	if (q <= 0.0) return vec3(0.0);
+	float q2 = q * q;
+	return vec3(b.z * q2 * q, -d * (b.z * q2 * 6.0 * b.w));
+}
+// 存成半浮点就够了：舍入误差不到 1ulp（场值 0.5 上下约 5e-4），折合等高线位置不到 0.1px，比 Canvas 2D
+// 用 5px 网格上的折线近似还小；重算那一刻的新快照与上一段的终点快照几乎是同一时刻的场值，舍入一致，
+// 不会在重算时跳变（逐帧实测：跨重算的相邻两帧差异与别的帧对相同）
 void main() {
 	vec2 p = gl_FragCoord.xy / uFieldSize * uView.xy; // 这个采样点的 CSS 坐标（y 向下数）
-	float f = 0.0;
-	vec2 g = vec2(0.0);
+	vec3 now = vec3(0.0);
+	vec3 next = vec3(0.0);
 	for (int i = 0; i < ${BLOBS}; i++) {
-		vec4 b = uBlobs[i];
-		vec2 d = p - b.xy;
-		float q = 1.0 - dot(d, d) * b.w;
-		if (q > 0.0) {
-			float q2 = q * q;
-			f += b.z * q2 * q;
-			g -= d * (b.z * q2 * 6.0 * b.w);
-		}
+		now += kernel(p - uBlobs[i].xy, uBlobs[i]);
+		next += kernel(p - uBlobsNext[i].xy, uBlobsNext[i]);
 	}
-	outColor = vec4(f, g, 1.0); // alpha 没用，占位
+	outNow = vec4(now, 1.0); // alpha 没用，占位
+	outNext = vec4(next, 1.0);
 }`;
 	// 第 k 个轨迹点属于四档新旧里的哪一档（档界与 Canvas 2D 版逐点一致：k 小于第 b+1 档的起点）
 	const bucketFn = `int bucket(int k, int n) {
@@ -226,10 +239,6 @@ int dotBucket(int k, int n) {
 	if (k <= int(floor(quarter))) b = 0;
 	return b;
 }`;
-	// 到第 k 条等高线的距离（CSS px）= 场值差 ÷ 坡度，再折成线宽的抗锯齿覆盖度：
-	// 线宽与距离都换到设备像素，覆盖度 = 线的半宽 + 半个像素 − 距离（与 Canvas 2D 描边一致）
-	const levelDist = `float dist = abs(f - (${level})) / slope * uView.z;
-		float cov = clamp(uLevelStyle[k].x * uView.z * 0.5 - dist + 0.5, 0.0, 1.0);`;
 	// 指针势阱：跟着指针走，逐像素现算
 	const wellLines = [
 		"// 指针势阱：跟着指针走，逐像素现算",
@@ -250,93 +259,75 @@ int dotBucket(int k, int n) {
 		`	float R = ${float(cfg.spotRadius)} * uView.w;`,
 		"	float dd = length(p - uPointer.xy);",
 		"	if (dd < R) {",
-		"		float t = dd / R;",
-		"		spot = uPointer.z * (t < 0.35 ? mix(0.55, 0.26, t / 0.35) : mix(0.26, 0.0, (t - 0.35) / 0.65));",
+		"		float u = dd / R;",
+		"		spot = uPointer.z * (u < 0.35 ? mix(0.55, 0.26, u / 0.35) : mix(0.26, 0.0, (u - 0.35) / 0.65));",
 		"	}",
 		"}",
 	];
-	const spotApplyLines = [
-		"	// 并进同一个循环：不同的等高线不会相交，逐条先墨色后 accent，与分两遍画的结果一样",
-		"	if (spot > 0.0) {",
-		"		float sa = cov * spot;",
-		"		acc = over(acc, sa, uAccent.rgb);",
-		"		accA += sa * (1.0 - accA);",
+	const tab = (line: string) => `\t${line}`;
+	// 地形颜色（预乘），每帧逐像素算：两张场快照插值 → 纸面方格 → 等高线（带指针势阱与聚光）
+	const shadeTerrain = [
+		"vec4 shadeTerrain(vec2 p) {",
+		"	// textureLod 而不是 texture：这里永远是放大采样、只取 0 级，结果一样，但不带导数计算。",
+		"	// 只要着色器里出现带导数的取样，这一整遍都会明显变慢（实测悬停帧 0.33ms → 0.09ms）",
+		"	vec2 uv = p / uView.xy;",
+		"	// 两张场快照（当前重画时刻、下一段的终点）按模拟时间插值",
+		"	vec4 base = mix(textureLod(uField, uv, 0.0), textureLod(uFieldNext, uv, 0.0), uBlend.x);",
+		"	float f = base.x;",
+		"	vec2 grad = base.yz;",
+		...wellLines.map(tab),
+		"	float slope = length(grad);",
+		`	float t = (f - ${float(cfg.levelMin)}) / ${float(cfg.levelStep)};`, // 场值换成"第几条等高线"
+		"	int k = int(floor(t));",
+		"",
+		"	// 1) 纸面方格：以画布中心对齐，静止不动",
+		`	float paper = ${float(cfg.paperStep)};`,
+		"	float gx = mod(floor(uView.x * 0.5 + 0.5), paper) + 0.5;",
+		"	float gy = mod(floor(uView.y * 0.5 + 0.5), paper) + 0.5;",
+		"	float dx = abs(p.x - (gx + floor((p.x - gx) / paper + 0.5) * paper)) * uView.z;",
+		"	float dy = abs(p.y - (gy + floor((p.y - gy) / paper + 0.5) * paper)) * uView.z;",
+		`	float pa = ${float(cfg.paperAlpha)} * max(clamp(0.5 * uView.z - dx + 0.5, 0.0, 1.0), clamp(0.5 * uView.z - dy + 0.5, 0.0, 1.0));`,
+		"	vec3 acc = uInk.rgb * pa;",
+		"	float accA = pa;",
+		"",
+		"	// 2) 等高线：相邻两条在屏幕上相距几十像素，够得着线宽的只有围住当前场值的上下两条",
+		...spotLines.map(tab),
+		"	if (slope >= 1e-6) {",
+		`		float between = ${float(cfg.levelStep)} / slope * uView.z;`, // 相邻两条等高线的间距（设备像素）
+		"		for (int j = 0; j <= 1; j++) {",
+		`			if (k + j < 0 || k + j >= ${levels}) continue;`,
+		"			// 到这条等高线的距离 = 场值差 ÷ 坡度。线宽与距离都换到设备像素，",
+		"			// 覆盖度 = 线的半宽 + 半个像素 − 距离（与 Canvas 2D 描边一致）",
+		"			float cov = clamp(uLevelStyle[k + j].x * uView.z * 0.5 - abs(t - float(k + j)) * between + 0.5, 0.0, 1.0);",
+		"			float a = cov * uLevelStyle[k + j].y;",
+		"			acc = over(acc, a, uInk.rgb);",
+		"			accA += a * (1.0 - accA);",
+		"			// 并进同一个循环：不同的等高线不会相交，逐条先墨色后 accent，与分两遍画的结果一样",
+		"			if (spot > 0.0) {",
+		"				float sa = cov * spot;",
+		"				acc = over(acc, sa, uAccent.rgb);",
+		"				accA += sa * (1.0 - accA);",
+		"			}",
+		"		}",
 		"	}",
-	];
-	/** 把若干行 GLSL 缩进一级再接起来；空行保持为空行 */
-	const indent = (lines: string[]) => lines.map((l) => (l.trim() ? `\t${l}` : l)).join("\n");
-	// 地形颜色（预乘）：纸面方格 → 等高线。withPointer 时还算指针势阱与聚光——写缓存的那一遍不带指针
-	// （地形本身与指针无关），每帧合成的那一遍只在指针周围算
-	const shadeTerrain = (withPointer: boolean) =>
-		[
-			"vec4 shadeTerrain(vec2 p) {",
-			"	// textureLod 而不是 texture：这里永远是放大采样、只取 0 级，结果一样，但不带导数计算。",
-			"	// 每帧都跑的合成那一遍里，只要着色器里出现带导数的取样，整遍都会明显变慢（实测悬停帧 0.33ms → 0.09ms）",
-			"	vec4 base = textureLod(uField, p / uView.xy, 0.0);",
-			"	float f = base.x;",
-			"	vec2 grad = base.yz;",
-			withPointer ? indent(wellLines) : "",
-			"	float slope = length(grad);",
-			`	int kc = int(floor((f - ${float(cfg.levelMin)}) / ${float(cfg.levelStep)}));`,
-			"",
-			"	// 1) 纸面方格：以画布中心对齐，静止不动",
-			`	float paper = ${float(cfg.paperStep)};`,
-			"	float gx = mod(floor(uView.x * 0.5 + 0.5), paper) + 0.5;",
-			"	float gy = mod(floor(uView.y * 0.5 + 0.5), paper) + 0.5;",
-			"	float dx = abs(p.x - (gx + floor((p.x - gx) / paper + 0.5) * paper)) * uView.z;",
-			"	float dy = abs(p.y - (gy + floor((p.y - gy) / paper + 0.5) * paper)) * uView.z;",
-			`	float pa = ${float(cfg.paperAlpha)} * max(clamp(0.5 * uView.z - dx + 0.5, 0.0, 1.0), clamp(0.5 * uView.z - dy + 0.5, 0.0, 1.0));`,
-			"	vec3 acc = uInk.rgb * pa;",
-			"	float accA = pa;",
-			"",
-			"	// 2) 等高线：相邻两条离得比线宽远得多，只需看围住当前场值的几条",
-			withPointer ? indent(spotLines) : "",
-			"	for (int j = -1; j <= 2; j++) {",
-			"		int k = kc + j;",
-			`		if (k < 0 || k >= ${levels} || slope < 1e-6) continue;`,
-			`		${levelDist}`,
-			"		float a = cov * uLevelStyle[k].y;",
-			"		acc = over(acc, a, uInk.rgb);",
-			"		accA += a * (1.0 - accA);",
-			withPointer ? spotApplyLines.join("\n") : "",
-			"	}",
-			"	return vec4(acc, accA);",
-			"}",
-		].join("\n");
+		"	return vec4(acc, accA);",
+		"}",
+	].join("\n");
 	const overFn = `// 在累计色 acc（预乘）上以透明度 a 盖一层 rgb
 vec3 over(vec3 acc, float a, vec3 rgb) {
 	return rgb * a + acc * (1.0 - a);
 }
 `;
-	// 重画地形缓存（预乘色 + alpha）。不每帧跑：到点、换色、改尺寸、刚恢复时才跑
-	const terrain = `${header}
-${common}
-${fragPx}
-uniform sampler2D uField;
-out vec4 outColor;
-${overFn}${shadeTerrain(false)}
-void main() {
-	outColor = shadeTerrain(fragPx() / uView.z);
-}`;
-	// 每帧跑：把地形缓存垫到轨迹之下。指针在舞台里时，指针周围那一块（势阱的支撑半径与聚光半径
-	// 里较大的那个，多留两像素）改为现算——这样指针动的时候不必重画缓存、不必切换渲染目标
+	// 每帧跑：逐像素算出地形，垫到轨迹之下
 	const composite = `${header}
 ${common}
 ${fragPx}
 uniform sampler2D uField;
-uniform sampler2D uTerrain;
+uniform sampler2D uFieldNext;
 out vec4 outColor;
-${overFn}${shadeTerrain(true)}
+${overFn}${shadeTerrain}
 void main() {
-	vec2 p = fragPx() / uView.z;
-	vec2 toPointer = p - uPointer.xy;
-	float reach = uWell.w > 0.0 ? inversesqrt(uWell.w) : 0.0;
-	float limit = max(${float(cfg.spotRadius)} * uView.w, reach) + 2.0;
-	if (uPointer.z <= 0.01 || dot(toPointer, toPointer) >= limit * limit) {
-		outColor = texelFetch(uTerrain, ivec2(gl_FragCoord.xy), 0);
-		return;
-	}
-	outColor = shadeTerrain(p);
+	outColor = shadeTerrain(fragPx() / uView.z);
 }`;
 	const linesVert = `${header}
 ${common}
@@ -507,7 +498,7 @@ void main() {
 		: max(1.0 - d / vShape.x, 0.0); // 光晕：中心最实、到边缘线性淡出
 	outColor = vec4(vColor.rgb, 1.0) * (vColor.a * cov);
 }`;
-	return { fullscreen, field, terrain, composite, linesVert, linesFrag, spritesVert, spritesFrag };
+	return { fullscreen, field, composite, linesVert, linesFrag, spritesVert, spritesFrag };
 };
 
 const ATTRIBUTES: WebGLContextAttributes = {
@@ -529,21 +520,17 @@ class HeroGl implements GlRenderer {
 	/** 追加轨迹点时上传用的暂存区 */
 	private readonly stage: Float32Array;
 	private readonly swatch: CanvasRenderingContext2D;
-	private progs!: Record<"field" | "terrain" | "composite" | "lines" | "sprites", WebGLProgram>;
+	private progs!: Record<"field" | "composite" | "lines" | "sprites", WebGLProgram>;
 	private fieldSizeLoc!: WebGLUniformLocation;
 	private trailTex!: WebGLTexture;
 	private ubo!: WebGLBuffer;
 	private vao!: WebGLVertexArrayObject;
-	private fieldTex: WebGLTexture | null = null;
-	private fbo: WebGLFramebuffer | null = null; // 场纹理的渲染目标
+	private fieldTex: WebGLTexture | null = null; // 当前重画时刻的场快照
+	private fieldNextTex: WebGLTexture | null = null; // 下一段终点的场快照
+	private fbo: WebGLFramebuffer | null = null; // 两张快照共用的渲染目标
 	private texW = 0; // 场纹理尺寸（变了要重建）
 	private texH = 0;
-	private cacheTex: WebGLTexture | null = null; // 地形缓存，与帧缓冲一样大
-	private cacheFbo: WebGLFramebuffer | null = null;
-	private cacheW = 0;
-	private cacheH = 0;
-	private cacheStale = true; // 缓存里还没有可信的内容
-	private terrainAt = Number.NEGATIVE_INFINITY; // 上一次重画地形缓存的时刻（ms）
+	private fieldAtSim = Number.NEGATIVE_INFINITY; // 当前那张快照对应的模拟时刻（s）；−∞ = 还没有可信的快照
 	private viewW = 0; // 画布的设备像素尺寸（变了要重设视口）
 	private viewH = 0;
 	private lastN = 0; // 上次同步时每条轨迹的点数与环形缓冲的起点（点数为 0 = 还没传过）
@@ -571,7 +558,7 @@ class HeroGl implements GlRenderer {
 		this.lastN = 0; // 轨迹纹理随旧对象一起删了，调用方会从头传
 		this.lastHead = 0;
 		this.ink = this.accent = ""; // 颜色要重新解析
-		this.cacheStale = true;
+		this.fieldAtSim = Number.NEGATIVE_INFINITY;
 		return true;
 	}
 	private readonly onLost = (e: Event) => {
@@ -585,10 +572,10 @@ class HeroGl implements GlRenderer {
 			this.lastN = 0;
 			this.lastHead = 0;
 			this.viewW = this.viewH = 0; // 触发视口重建
-			this.texW = this.texH = this.cacheW = this.cacheH = 0;
+			this.texW = this.texH = 0;
 			this.ink = this.accent = "";
 			this.lost = false;
-			this.cacheStale = true;
+			this.fieldAtSim = Number.NEGATIVE_INFINITY;
 		} catch (e) {
 			console.error("[hero] WebGL 上下文恢复失败", e);
 			this.lost = true; // 恢复不了就保持空白，至少不反复报错
@@ -609,7 +596,7 @@ class HeroGl implements GlRenderer {
 		if (!sctx) throw new Error("2D canvas unavailable");
 		this.swatch = sctx;
 		this.createObjects();
-		this.ensureTarget(canvas.width, canvas.height); // 两个渲染目标都得建得出来，否则这台设备用不了
+		this.ensureTarget(canvas.width, canvas.height); // 渲染目标得建得出来，否则这台设备用不了
 		if (attached) {
 			// 挂在页面画布上的才管上下文丢失、才允许退役后接回来（探测用的离屏画布用不着）
 			const el = gl.canvas as HTMLCanvasElement;
@@ -669,7 +656,6 @@ class HeroGl implements GlRenderer {
 		const src = sources(cfg);
 		this.progs = {
 			field: this.program(src.fullscreen, src.field),
-			terrain: this.program(src.fullscreen, src.terrain),
 			composite: this.program(src.fullscreen, src.composite),
 			lines: this.program(src.linesVert, src.linesFrag),
 			sprites: this.program(src.spritesVert, src.spritesFrag),
@@ -686,12 +672,10 @@ class HeroGl implements GlRenderer {
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
-		// 三张纹理固定在 0 / 1 / 2 号单元（场 / 轨迹 / 地形缓存），之后每帧不再碰
-		gl.useProgram(this.progs.terrain);
-		gl.uniform1i(gl.getUniformLocation(this.progs.terrain, "uField")!, 0);
+		// 三张纹理固定在 0 / 1 / 2 号单元（当前场快照 / 轨迹 / 下一张场快照），之后每帧不再碰
 		gl.useProgram(this.progs.composite);
 		gl.uniform1i(gl.getUniformLocation(this.progs.composite, "uField")!, 0);
-		gl.uniform1i(gl.getUniformLocation(this.progs.composite, "uTerrain")!, 2);
+		gl.uniform1i(gl.getUniformLocation(this.progs.composite, "uFieldNext")!, 2);
 		gl.useProgram(this.progs.lines);
 		gl.uniform1i(gl.getUniformLocation(this.progs.lines, "uTrail")!, 1);
 		gl.useProgram(this.progs.sprites);
@@ -711,77 +695,62 @@ class HeroGl implements GlRenderer {
 		gl.bindVertexArray(this.vao);
 		gl.enable(gl.BLEND);
 		gl.clearColor(0, 0, 0, 0);
-		// 场纹理与地形缓存随视口重建（上下文恢复时旧句柄已失效，不留脏引用）
-		this.fieldTex = this.fbo = this.cacheTex = this.cacheFbo = null;
+		// 场快照随视口重建（上下文恢复时旧句柄已失效，不留脏引用）
+		this.fieldTex = this.fieldNextTex = this.fbo = null;
 	}
 
-	/** 场纹理与地形缓存（两个渲染目标）：按画布尺寸重建 */
+	/** 两张场快照（同一个渲染目标的两路颜色附件）：按画布尺寸重建 */
 	private ensureTarget(width: number, height: number) {
 		const gl = this.gl;
 		const texW = Math.max(1, Math.ceil(width / FIELD_STEP));
 		const texH = Math.max(1, Math.ceil(height / FIELD_STEP));
-		const cacheW = Math.max(1, gl.drawingBufferWidth);
-		const cacheH = Math.max(1, gl.drawingBufferHeight);
-		if (
-			texW === this.texW &&
-			texH === this.texH &&
-			cacheW === this.cacheW &&
-			cacheH === this.cacheH &&
-			this.fieldTex
-		) {
-			return;
-		}
+		if (texW === this.texW && texH === this.texH && this.fieldTex) return;
 		if (this.fieldTex) gl.deleteTexture(this.fieldTex);
+		if (this.fieldNextTex) gl.deleteTexture(this.fieldNextTex);
 		if (this.fbo) gl.deleteFramebuffer(this.fbo);
-		if (this.cacheTex) gl.deleteTexture(this.cacheTex);
-		if (this.cacheFbo) gl.deleteFramebuffer(this.cacheFbo);
 
+		// 当前快照放 0 号单元，下一张放 2 号单元（地形那一遍按这两个单元取样）
 		gl.activeTexture(gl.TEXTURE0);
+		const now = this.halfFloatTex(texW, texH);
+		gl.activeTexture(gl.TEXTURE2);
+		const next = this.halfFloatTex(texW, texH);
+		const fbo = gl.createFramebuffer()!;
+		gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, now, 0);
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, next, 0);
+		gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+		const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		if (!complete) {
+			// 这台设备渲染不了半浮点渲染目标（多路附件的不行也算）
+			gl.deleteFramebuffer(fbo);
+			gl.deleteTexture(now);
+			gl.deleteTexture(next);
+			throw new Error("render target incomplete");
+		}
+		gl.useProgram(this.progs.field);
+		gl.uniform2f(this.fieldSizeLoc, texW, texH);
+
+		gl.activeTexture(gl.TEXTURE1); // 之后每帧只往轨迹纹理上传数据：把 1 号单元留作当前单元
+		this.fieldTex = now;
+		this.fieldNextTex = next;
+		this.fbo = fbo;
+		this.texW = texW;
+		this.texH = texH;
+		this.fieldAtSim = Number.NEGATIVE_INFINITY;
+	}
+
+	/** 建一张可渲染的半浮点纹理并绑到当前单元。核的支撑半径不小于 40px，2px 一个采样再双线性插值够用 */
+	private halfFloatTex(w: number, h: number): WebGLTexture {
+		const gl = this.gl;
 		const tex = gl.createTexture()!;
 		gl.bindTexture(gl.TEXTURE_2D, tex);
-		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, texW, texH);
+		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, w, h);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-		const fbo = this.targetFor(tex);
-		gl.useProgram(this.progs.field);
-		gl.uniform2f(this.fieldSizeLoc, texW, texH);
-
-		gl.activeTexture(gl.TEXTURE2);
-		const cache = gl.createTexture()!;
-		gl.bindTexture(gl.TEXTURE_2D, cache);
-		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, cacheW, cacheH);
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-		const cacheFbo = this.targetFor(cache);
-
-		gl.activeTexture(gl.TEXTURE1); // 之后每帧只往轨迹纹理上传数据：把 1 号单元留作当前单元
-		this.fieldTex = tex;
-		this.fbo = fbo;
-		this.texW = texW;
-		this.texH = texH;
-		this.cacheTex = cache;
-		this.cacheFbo = cacheFbo;
-		this.cacheW = cacheW;
-		this.cacheH = cacheH;
-		this.cacheStale = true;
-	}
-
-	/** 给一张纹理配一个帧缓冲；这台设备渲染不了这种格式时抛错 */
-	private targetFor(tex: WebGLTexture): WebGLFramebuffer {
-		const gl = this.gl;
-		const fbo = gl.createFramebuffer()!;
-		gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-		const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-		if (complete) return fbo;
-		gl.deleteFramebuffer(fbo);
-		gl.deleteTexture(tex);
-		throw new Error("render target incomplete");
+		return tex;
 	}
 
 	/** CSS 颜色 → sRGB 0..1：oklch 之类的写法交给 2D 画布解析，取到的和 Canvas 2D 版是同一个 8 位色 */
@@ -798,7 +767,7 @@ class HeroGl implements GlRenderer {
 		d[at + 2] = (px[2]! / 255) * a;
 	}
 
-	/** 把新记录的轨迹点传上 GPU（重开一轮时从头传） */
+	/** 把新记录的轨迹点传上 GPU（重开一轮时从头传）。所有参赛粒子的点数与环形缓冲起点总是一致的 */
 	private syncTrails(frame: GlFrame, n: number) {
 		const head = frame.racers[0]?.head ?? 0;
 		const max = this.cfg.trailMax;
@@ -807,7 +776,10 @@ class HeroGl implements GlRenderer {
 		const from = n < this.lastN || n >= max ? 0 : this.lastN;
 		const count = n - from;
 		const rows = frame.activeCount;
-		if (count > 0 && rows > 0) {
+		// 还没有参赛粒子时什么都不记：记了"已传到第 n 个点"，等有了粒子第 0 列就永远传不上
+		// （画出来是从左上角连出来的直线）
+		if (rows <= 0) return;
+		if (count > 0) {
 			const stage = this.stage;
 			for (let r = 0; r < rows; r++) {
 				const t = frame.racers[r]!;
@@ -857,6 +829,16 @@ class HeroGl implements GlRenderer {
 			return;
 		}
 
+		// ── 场快照：该重算才重算 ──
+		// 按模拟时钟排期：上一张快照用满一段就重算。1× 下每秒 20 次，与 Canvas 2D 的地形层同一个节奏；
+		// 倍速、掉帧时模拟时钟与真实时间走得不一样，按它排期插值才始终对得上
+		const due = frame.terrainDirty || frame.simT - this.fieldAtSim >= frame.terrainSpan - 1e-6;
+		// 两张快照之间走到哪儿了（按模拟时间）。重算的那一帧从新快照的起点算，所以是 0；
+		// 超出 [0, 1] 只可能出现在拖动倍速的那一帧，夹住即可
+		const mix = due
+			? 0
+			: Math.min(1, Math.max(0, (frame.simT - this.fieldAtSim) / frame.terrainSpan));
+
 		// ── 每帧的 uniform：整块写进暂存区，一次上传 ──
 		const starts = Math.min(frame.starts.length, cfg.maxStarts);
 		const active = Math.min(frame.activeCount, cfg.maxStarts * cfg.optCount);
@@ -890,6 +872,16 @@ class HeroGl implements GlRenderer {
 			d[at + 2] = b.ampNow;
 			d[at + 3] = b.invR2;
 		}
+		const next = frame.blobsNext;
+		for (let i = 0; i < BLOBS; i++) {
+			const b = next[i]!;
+			const at = lay.blobsNext.ofs + i * 4;
+			d[at] = b.cx;
+			d[at + 1] = b.cy;
+			d[at + 2] = b.ampNow;
+			d[at + 3] = b.invR2;
+		}
+		d[lay.blend.ofs] = mix;
 		const well = blobs[BLOBS]!;
 		d[lay.well.ofs] = well.cx;
 		d[lay.well.ofs + 1] = well.cy;
@@ -913,19 +905,14 @@ class HeroGl implements GlRenderer {
 		gl.bufferSubData(gl.UNIFORM_BUFFER, 0, d);
 		this.syncTrails(frame, n);
 
-		// ── 地形缓存：该更新才更新 ──
-		if (this.terrainStale(frame)) {
-			// 场与地形都是整像素覆盖写，不与缓存里的旧内容混合
-			gl.blendFunc(gl.ONE, gl.ZERO);
-			// 场纹理。视口保持画布大小：落在纹理范围之外的部分被裁掉，坐标仍一一对应
+		if (due) {
+			gl.blendFunc(gl.ONE, gl.ZERO); // 整像素覆盖写，不与旧内容混合
+			// 视口保持画布大小：落在纹理范围之外的部分被裁掉，坐标仍一一对应
 			gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
 			gl.useProgram(this.progs.field);
 			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-			gl.bindFramebuffer(gl.FRAMEBUFFER, this.cacheFbo);
-			gl.useProgram(this.progs.terrain);
-			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-			this.terrainAt = frame.now;
-			this.cacheStale = false;
+			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+			this.fieldAtSim = frame.simT;
 		}
 
 		// ── 每帧的两步 ──
@@ -941,20 +928,10 @@ class HeroGl implements GlRenderer {
 		const perStart = 2 + ndots + (BUCKETS - 1);
 		gl.useProgram(this.progs.sprites);
 		gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, starts * perStart + active + ripples);
-		// 2) 地形缓存垫在轨迹下面：已画好的轨迹留在帧缓冲里，混合模式取"画在已有内容之下"
+		// 2) 地形垫在轨迹下面：已画好的轨迹留在帧缓冲里，混合模式取"画在已有内容之下"
 		gl.blendFunc(gl.ONE_MINUS_DST_ALPHA, gl.ONE);
 		gl.useProgram(this.progs.composite);
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-	}
-
-	/** 这一帧要不要重画地形缓存：到点、颜色或尺寸刚变、停过一阵、刚恢复上下文 */
-	private terrainStale(frame: GlFrame): boolean {
-		// 留半毫秒容差：60Hz 下 3 帧是 49.9999ms 还是 50.0001ms 取决于浮点累加，差一点就会多等一帧
-		return (
-			frame.terrainDirty ||
-			this.cacheStale ||
-			frame.now - this.terrainAt >= frame.terrainEvery - 0.5
-		);
 	}
 
 	dispose() {
@@ -968,10 +945,9 @@ class HeroGl implements GlRenderer {
 		gl.deleteBuffer(this.ubo);
 		gl.deleteVertexArray(this.vao);
 		if (this.fieldTex) gl.deleteTexture(this.fieldTex);
+		if (this.fieldNextTex) gl.deleteTexture(this.fieldNextTex);
 		if (this.fbo) gl.deleteFramebuffer(this.fbo);
-		if (this.cacheTex) gl.deleteTexture(this.cacheTex);
-		if (this.cacheFbo) gl.deleteFramebuffer(this.cacheFbo);
-		this.fieldTex = this.fbo = this.cacheTex = this.cacheFbo = null;
+		this.fieldTex = this.fieldNextTex = this.fbo = null;
 		// 上下文先不丢：画布的上下文类型一旦定下就改不了，站内跳转如果没换成，Astro 会在同一份 DOM 上
 		// 重新触发初始化，丢了它这块画布就再也画不了。换页就在紧接着的几个微任务里完成，画布从文档里
 		// 摘掉之后再丢，默认帧缓冲与上下文名额马上归还；一秒后还在文档里就当它还要用，留着
@@ -1025,13 +1001,19 @@ function probe(cfg: GlConfig): { ok: boolean; why?: unknown } {
 				pointerY: 32,
 				presence: 1,
 				env: 1,
-				now: 0,
-				terrainEvery: 50,
+				simT: 0,
+				terrainSpan: 0.05,
 				terrainDirty: true,
 				ink: "#000",
 				accent: "#f00",
 				blobs: Array.from({ length: BLOBS + 1 }, () => ({
 					cx: 32,
+					cy: 32,
+					ampNow: 1,
+					invR2: 0.01,
+				})),
+				blobsNext: Array.from({ length: BLOBS }, () => ({
+					cx: 36,
 					cy: 32,
 					ampNow: 1,
 					invR2: 0.01,
