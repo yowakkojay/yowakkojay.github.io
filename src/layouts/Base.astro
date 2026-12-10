@@ -35,7 +35,7 @@ const {
 				"prefetch": [
 					{
 						"where": {
-							"href_matches": "/*"
+							"and": [{ "href_matches": "/*" }, { "not": { "selector_matches": "[data-astro-prefetch='false']" } }]
 						},
 						"eagerness": "conservative"
 					}
@@ -43,7 +43,7 @@ const {
 				"prerender": [
 					{
 						"where": {
-							"href_matches": "/*"
+							"and": [{ "href_matches": "/*" }, { "not": { "selector_matches": "[data-astro-prefetch='false']" } }]
 						},
 						"eagerness": "moderate"
 					}

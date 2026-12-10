@@ -57,6 +57,20 @@ import { menuLinks, siteConfig } from "@/site.config";
 	</div>
 </header>
 
+<script is:inline>
+	// 在路由扫描链接前排除触屏合成的悬停预取，避免点底栏时同一页发出两次请求。
+	(() => {
+		const configure = (doc) => {
+			if (!matchMedia("(hover: none)").matches) return;
+			for (const link of doc.querySelectorAll("glass-navigation > a")) {
+				link.dataset.astroPrefetch = "false";
+			}
+		};
+		configure(document);
+		document.addEventListener("astro:before-swap", (event) => configure(event.newDocument));
+	})();
+</script>
+
 <style>
 	/* 玻璃放在伪元素/子元素上，避免 header 自身成为 backdrop root，影响移动端浮层。 */
 	.glass-surface {
@@ -474,7 +488,7 @@ import { menuLinks, siteConfig } from "@/site.config";
 </style>
 
 <script>
-	import type { TransitionBeforeSwapEvent } from "astro:transitions/client";
+	import type { TransitionBeforePreparationEvent, TransitionBeforeSwapEvent } from "astro:transitions/client";
 
 	type LinkGeometry = ReturnType<typeof measureLink>;
 	type Gesture = {
@@ -559,6 +573,7 @@ import { menuLinks, siteConfig } from "@/site.config";
 			const solidGlass = window.matchMedia("(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)");
 			const links = Array.from(this.querySelectorAll<HTMLAnchorElement>("a"));
 			let current = this.querySelector<HTMLAnchorElement>('[aria-current="page"]');
+			let pendingLink: HTMLAnchorElement | null = null;
 			let gesture: Gesture | null = null;
 			let suppressPointerClick = false;
 			// 释放捕获后浏览器可能补发边界事件。下一次实际移动或聚焦再恢复预览。
@@ -594,7 +609,7 @@ import { menuLinks, siteConfig } from "@/site.config";
 			const reset = (animate = true) => {
 				if (gesture?.dragging || deferPreview) return;
 				const focused = this.contains(document.activeElement) && document.activeElement instanceof HTMLAnchorElement ? document.activeElement : current;
-				moveTo(focused, animate);
+				moveTo(pendingLink ?? focused, animate);
 			};
 			const updateDragPosition = (active: Gesture) => {
 				const box = getDragBox(active, active.clientX);
@@ -917,6 +932,19 @@ import { menuLinks, siteConfig } from "@/site.config";
 				indicator.style.removeProperty("transition");
 			}
 			reset(resumeChip);
+			document.addEventListener("astro:before-preparation", (event) => {
+				const navigationEvent = event as TransitionBeforePreparationEvent;
+				const link = navigationEvent.sourceElement?.closest("a");
+				if (!(link instanceof HTMLAnchorElement) || !links.includes(link)) return;
+				// 点按已成立，滑块可以和页面请求同时起步；当前页语义仍随实际换页更新。
+				pendingLink = link;
+				moveTo(link);
+				navigationEvent.signal.addEventListener("abort", () => {
+					if (pendingLink !== link) return;
+					pendingLink = null;
+					if (!gesture?.dragging) moveTo(current);
+				}, { once: true, signal });
+			}, { signal });
 			document.addEventListener("astro:before-swap", (event) => {
 				const { newDocument } = event as TransitionBeforeSwapEvent;
 				const nextHeader = newDocument.getElementById("main-header");
