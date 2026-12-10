@@ -1,6 +1,10 @@
 ---
 title: 我们用 Qoder 做了个 3D 打印小工具
 description: 记一次天池比赛。我和两个队友做了「印像工坊」，能拿照片做立牌，也能把社团 Logo 做成钥匙扣。
+previewImage:
+  src: ../../assets/notes/yinxiang-standee.png
+  alt: 橘猫照片做成的立牌，固定在白色底座上。
+  caption: 印像工坊里的橘猫立牌预览
 publishDate: 2026-12-10T16:37:00+08:00
 draft: false
 ---

@@ -1,32 +1,17 @@
 ---
 import { type CollectionEntry, render } from "astro:content";
-import type { HTMLTag, Polymorphic } from "astro/types";
 import FormattedDate from "@/components/FormattedDate.astro";
 
-type Props<Tag extends HTMLTag> = Polymorphic<{ as: Tag }> & {
+interface Props {
 	note: CollectionEntry<"note">;
-	isPreview?: boolean | undefined;
-};
+}
 
-const { as: Tag = "div", note, isPreview = false } = Astro.props;
+const { note } = Astro.props;
 const { Content } = await render(note);
 ---
 
-<article
-	class:list={[isPreview && "bg-global-text/5 inline-grid rounded-md px-4 py-3"]}
-	data-pagefind-body={isPreview ? undefined : true}
->
-	<Tag class="title" class:list={{ "text-base": isPreview }}>
-		{
-			isPreview ? (
-				<a class="cactus-link" href={`/notes/${note.id}/`}>
-					{note.data.title}
-				</a>
-			) : (
-				<>{note.data.title}</>
-			)
-		}
-	</Tag>
+<article data-pagefind-body>
+	<h1 class="title">{note.data.title}</h1>
 	<FormattedDate
 		class="text-muted font-mono font-semibold"
 		dateTimeOptions={{
@@ -38,10 +23,7 @@ const { Content } = await render(note);
 		}}
 		date={note.data.publishDate}
 	/>
-	<div
-		class="prose prose-sm prose-cactus mt-4 max-w-none [&>p:last-of-type]:mb-0"
-		class:list={{ "line-clamp-6": isPreview }}
-	>
+	<div class="prose prose-sm prose-cactus mt-4 max-w-none [&>p:last-of-type]:mb-0">
 		<Content />
 	</div>
 </article>

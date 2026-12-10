@@ -67,6 +67,7 @@
 	--font-mono:
 		ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
 		"PingFang SC", "Microsoft YaHei", monospace;
+	--font-notebook: "Songti SC", STSong, "Noto Serif CJK SC", serif;
 }
 
 @layer base {

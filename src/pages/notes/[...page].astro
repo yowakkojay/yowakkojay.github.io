@@ -2,7 +2,7 @@
 import type { CollectionEntry } from "astro:content";
 import type { GetStaticPaths, Page } from "astro";
 import { Icon } from "astro-icon/components";
-import Note from "@/components/note/Note.astro";
+import NoteList from "@/components/note/NoteList.astro";
 import Pagination from "@/components/Paginator.astro";
 import { getAllNotes } from "@/data/note";
 import PageLayout from "@/layouts/Base.astro";
@@ -42,24 +42,16 @@ const paginationProps = {
 ---
 
 <PageLayout meta={meta}>
-	<section>
-		<h1 class="title mb-12 flex items-center gap-3">
-			短笔记 <a class="text-accent" href="/notes/rss.xml" target="_blank">
-				<span class="sr-only">订阅短笔记</span>
-				<Icon aria-hidden="true" class="h-6 w-6" focusable="false" name="mdi:rss" />
+	<section class="pb-12 sm:pb-0" aria-labelledby="notes-title">
+		<header class="flex items-baseline justify-between gap-4">
+			<h1 id="notes-title" class="text-accent-2 font-notebook text-[clamp(2.3rem,4vw,3.25rem)] leading-[1.18] font-bold tracking-[-0.055em]">短笔记</h1>
+			<a class="text-muted hover:text-accent inline-flex items-center gap-1.5 py-1 text-[0.8125rem]" href="/notes/rss.xml" target="_blank" aria-label="订阅短笔记">
+				<Icon aria-hidden="true" class="text-accent size-4" focusable="false" name="mdi:rss" />订阅
 			</a>
-		</h1>
-		<p class="text-muted">论文速记、实验观察与工程踩坑记录。短一点，也值得记下来。</p>
+		</header>
+		<p class="text-muted mt-2.5 mb-5 max-w-[23em] text-sm leading-7 sm:mt-3.5 sm:mb-6 sm:max-w-none sm:text-[0.9375rem]">{meta.description}</p>
 		{page.total === 0 && <p class="mt-8">短笔记正在整理中，可以先阅读<a class="cactus-link" href="/posts/">完整文章</a>。</p>}
-		<ul class="mt-6 space-y-8 text-start">
-			{
-				page.data.map((note) => (
-					<li class="">
-						<Note note={note} as="h2" isPreview />
-					</li>
-				))
-			}
-		</ul>
+		<NoteList notes={page.data} eagerFirstImage />
 		<Pagination {...paginationProps} />
 	</section>
 </PageLayout>

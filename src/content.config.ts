@@ -42,11 +42,15 @@ const post = defineCollection({
 
 const note = defineCollection({
 	loader: glob({ base: "./src/content/note", pattern: "**/*.{md,mdx}" }),
-	schema: baseSchema.extend({
-		description: z.string().optional(),
-		publishDate: contentDateSchema,
-		draft: z.boolean().default(false),
-	}),
+	schema: ({ image }) =>
+		baseSchema.extend({
+			description: z.string().optional(),
+			previewImage: z
+				.object({ src: image(), alt: z.string(), caption: z.string().optional() })
+				.optional(),
+			publishDate: contentDateSchema,
+			draft: z.boolean().default(false),
+		}),
 });
 
 const tag = defineCollection({
