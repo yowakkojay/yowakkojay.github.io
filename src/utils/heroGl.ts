@@ -22,6 +22,8 @@
 // 离开首页时 dispose()：先删掉显存里的对象，画布从文档里摘掉之后再丢掉上下文——站内跳转如果没换成，
 // Astro 会在同一份 DOM 上重新触发初始化，那张画布的上下文类型已经定下，得还能接着用。
 
+import { type TrailRow, TrailTextureUpload } from "./heroTrailTexture";
+
 export interface GlBlob {
 	cx: number;
 	cy: number;
@@ -29,11 +31,7 @@ export interface GlBlob {
 	invR2: number;
 }
 
-export interface GlRacer {
-	tx: Float32Array;
-	ty: Float32Array;
-	head: number;
-	n: number;
+export interface GlRacer extends TrailRow {
 	state: { x: number; y: number };
 }
 
@@ -159,6 +157,7 @@ const float = (x: number) => x.toFixed(4);
 const sources = (cfg: GlConfig) => {
 	const racers = cfg.maxStarts * cfg.optCount;
 	const levels = cfg.levels.length;
+	const maxLineWidth = Math.max(...cfg.levels.map((level) => level.width));
 	// 各个着色器共用的一块 uniform：每帧只上传本帧使用的前缀。GLSL ES 3.00 不支持在声明里写 binding，
 	// 用的是 uniform 块的默认槽位 0（JS 里把缓冲绑到 0 号槽即可）
 	const common = `layout(std140) uniform Frame {
@@ -171,7 +170,7 @@ const sources = (cfg: GlConfig) => {
 	vec4 uHeads[${racers}];
 	vec4 uStarts[${cfg.maxStarts}];
 	vec4 uRipples[${cfg.maxRipples}];
-	vec4 uBlend; // x: 两张场快照之间的插值系数
+	vec4 uBlend; // x: 场快照插值系数，y: 轨迹环形缓冲的起点
 	vec4 uBlobs[${BLOBS}];
 	vec4 uBlobsNext[${BLOBS}]; // 下一张场快照的核
 	vec2 uLevelStyle[${levels}]; // width, alpha
@@ -292,23 +291,25 @@ int dotBucket(int k, int n) {
 		"	float accA = pa;",
 		"",
 		"	// 2) 等高线：相邻两条在屏幕上相距几十像素，够得着线宽的只有围住当前场值的上下两条",
+		"	if (slope < 1e-6) return vec4(acc, accA);",
+		`	float between = ${float(cfg.levelStep)} / slope * uView.z;`,
+		// 最近一档都在最大描边半径（含半像素抗锯齿）以外时，两条候选线的覆盖度均为零。
+		// 留少量浮点容差，边缘像素仍由原覆盖公式决定。
+		`	if (abs(t - floor(t + 0.5)) * between > ${float(maxLineWidth * 0.5)} * uView.z + 0.501) return vec4(acc, accA);`,
 		...spotLines.map(tab),
-		"	if (slope >= 1e-6) {",
-		`		float between = ${float(cfg.levelStep)} / slope * uView.z;`, // 相邻两条等高线的间距（设备像素）
-		"		for (int j = 0; j <= 1; j++) {",
-		`			if (k + j < 0 || k + j >= ${levels}) continue;`,
-		"			// 到这条等高线的距离 = 场值差 ÷ 坡度。线宽与距离都换到设备像素，",
-		"			// 覆盖度 = 线的半宽 + 半个像素 − 距离（与 Canvas 2D 描边一致）",
-		"			float cov = clamp(uLevelStyle[k + j].x * uView.z * 0.5 - abs(t - float(k + j)) * between + 0.5, 0.0, 1.0);",
-		"			float a = cov * uLevelStyle[k + j].y;",
-		"			acc = over(acc, a, uInk.rgb);",
-		"			accA += a * (1.0 - accA);",
-		"			// 并进同一个循环：不同的等高线不会相交，逐条先墨色后 accent，与分两遍画的结果一样",
-		"			if (spot > 0.0) {",
-		"				float sa = cov * spot;",
-		"				acc = over(acc, sa, uAccent.rgb);",
-		"				accA += sa * (1.0 - accA);",
-		"			}",
+		"	for (int j = 0; j <= 1; j++) {",
+		`		if (k + j < 0 || k + j >= ${levels}) continue;`,
+		"		// 到这条等高线的距离 = 场值差 ÷ 坡度。线宽与距离都换到设备像素，",
+		"		// 覆盖度 = 线的半宽 + 半个像素 − 距离（与 Canvas 2D 描边一致）",
+		"		float cov = clamp(uLevelStyle[k + j].x * uView.z * 0.5 - abs(t - float(k + j)) * between + 0.5, 0.0, 1.0);",
+		"		float a = cov * uLevelStyle[k + j].y;",
+		"		acc = over(acc, a, uInk.rgb);",
+		"		accA += a * (1.0 - accA);",
+		"		// 并进同一个循环：不同的等高线不会相交，逐条先墨色后 accent，与分两遍画的结果一样",
+		"		if (spot > 0.0) {",
+		"			float sa = cov * spot;",
+		"			acc = over(acc, sa, uAccent.rgb);",
+		"			accA += sa * (1.0 - accA);",
 		"		}",
 		"	}",
 		"	return vec4(acc, accA);",
@@ -330,9 +331,15 @@ ${overFn}${shadeTerrain}
 void main() {
 	outColor = shadeTerrain(fragPx() / uView.z);
 }`;
+	const trailLookup = `uniform sampler2D uTrail;
+vec2 trailAt(int k, int r) {
+	int col = int(uBlend.y) + k;
+	if (col >= ${cfg.trailMax}) col -= ${cfg.trailMax};
+	return texelFetch(uTrail, ivec2(col, r), 0).xy;
+}`;
 	const linesVert = `${header}
 ${common}
-uniform sampler2D uTrail;
+${trailLookup}
 out float vAcross;
 flat out vec4 vColor;
 ${bucketFn}
@@ -352,9 +359,9 @@ void main() {
 	float side = float(gl_VertexID & 1) * 2.0 - 1.0;
 	// 每条轨迹 = 已记录的 n 个点 + 始终在动的粒子（第 n 个点，位置在 uniform 里）
 	vec2 head = uHeads[r].xy;
-	vec2 p1 = k == n ? head : texelFetch(uTrail, ivec2(k, r), 0).xy;
-	vec2 p0 = k == 0 ? p1 : texelFetch(uTrail, ivec2(k - 1, r), 0).xy;
-	vec2 p2 = k >= n - 1 ? head : texelFetch(uTrail, ivec2(k + 1, r), 0).xy;
+	vec2 p1 = k == n ? head : trailAt(k, r);
+	vec2 p0 = k == 0 ? p1 : trailAt(k - 1, r);
+	vec2 p2 = k >= n - 1 ? head : trailAt(k + 1, r);
 	// 斜接接头：两段的方向法向相加、按夹角外推；急转弯处限制尖角长度
 	vec2 d0 = p1 - p0;
 	vec2 d1 = p2 - p1;
@@ -394,7 +401,7 @@ void main() {
 }`;
 	const spritesVert = `${header}
 ${common}
-uniform sampler2D uTrail;
+${trailLookup}
 flat out vec2 vCenter; // 设备像素
 flat out vec3 vShape; // 半径, 线宽的一半（设备像素）, 类型（0 实心 / 1 环 / 2 光晕）
 flat out vec4 vColor;
@@ -437,7 +444,7 @@ void main() {
 			k = max(k0 - k0 % ${cfg.dotEvery}, 0);
 			q = float(b + 1) * ${float(1 / BUCKETS)};
 		}
-		center = texelFetch(uTrail, ivec2(k, s * ${cfg.optCount} + sel), 0).xy;
+		center = trailAt(k, s * ${cfg.optCount} + sel);
 		radius = ${float(cfg.dotRadius)};
 		rgb = uAccent.rgb;
 		alpha = (${float(cfg.dotAlpha[0])} + ${float(cfg.dotAlpha[1])} * q * q) * uPointer.w;
@@ -518,8 +525,7 @@ class HeroGl implements GlRenderer {
 	private readonly lay: Layout;
 	/** uniform 上传暂存区 */
 	private readonly data: Float32Array;
-	/** 追加轨迹点时上传用的暂存区 */
-	private readonly stage: Float32Array;
+	private readonly trails: TrailTextureUpload;
 	private readonly swatch: CanvasRenderingContext2D;
 	private progs!: Record<"field" | "composite" | "lines" | "sprites", WebGLProgram>;
 	private fieldSizeLoc!: WebGLUniformLocation;
@@ -532,11 +538,9 @@ class HeroGl implements GlRenderer {
 	private texW = 0; // 场纹理尺寸（变了要重建）
 	private texH = 0;
 	private fieldAtSim = Number.NEGATIVE_INFINITY; // 当前那张快照对应的模拟时刻（s）；−∞ = 还没有可信的快照
-	private viewW = 0; // 画布的设备像素尺寸（变了要重设视口）
+	private viewW = 0; // 上一次设置视口时的 CSS 尺寸与像素比
 	private viewH = 0;
-	private lastN = 0; // 上次同步时每条轨迹的点数与环形缓冲的起点（点数为 0 = 还没传过）
-	private lastHead = 0;
-	private lastRound = -1;
+	private viewDpr = 0;
 	private ink = ""; // 已解析进 uniform 的颜色
 	private accent = "";
 	private lost = false;
@@ -557,8 +561,6 @@ class HeroGl implements GlRenderer {
 		}
 		this.disposed = false;
 		this.lost = false;
-		this.lastN = 0; // 轨迹纹理随旧对象一起删了，调用方会从头传
-		this.lastHead = 0;
 		this.ink = this.accent = ""; // 颜色要重新解析
 		this.fieldAtSim = Number.NEGATIVE_INFINITY;
 		return true;
@@ -571,8 +573,6 @@ class HeroGl implements GlRenderer {
 		if (this.disposed) return; // 退役期间丢了又自己恢复：等接回来时再重建
 		try {
 			this.createObjects();
-			this.lastN = 0;
-			this.lastHead = 0;
 			this.viewW = this.viewH = 0; // 触发视口重建
 			this.texW = this.texH = 0;
 			this.ink = this.accent = "";
@@ -588,9 +588,11 @@ class HeroGl implements GlRenderer {
 		this.cfg = cfg;
 		this.lay = layout(cfg);
 		this.data = new Float32Array(this.lay.total);
-		this.stage = new Float32Array(cfg.maxStarts * cfg.optCount * cfg.trailMax * 2);
 		const canvas = gl.canvas as HTMLCanvasElement;
 		this.gl = gl;
+		this.trails = new TrailTextureUpload(cfg.trailMax, (from, count, rows, points) => {
+			gl.texSubImage2D(gl.TEXTURE_2D, 0, from, 0, count, rows, gl.RG, gl.FLOAT, points);
+		});
 		const swatch = document.createElement("canvas");
 		swatch.width = swatch.height = 1;
 		const sctx = swatch.getContext("2d", { willReadFrequently: true });
@@ -660,6 +662,7 @@ class HeroGl implements GlRenderer {
 		this.fieldSizeLoc = gl.getUniformLocation(this.progs.field, "uFieldSize")!;
 
 		// 轨迹点纹理：一个纹素一个点，行 = 粒子，列 = 第几个点
+		this.trails.reset();
 		this.trailTex = gl.createTexture()!;
 		gl.activeTexture(gl.TEXTURE1);
 		gl.bindTexture(gl.TEXTURE_2D, this.trailTex);
@@ -765,47 +768,6 @@ class HeroGl implements GlRenderer {
 		d[at + 2] = (px[2]! / 255) * a;
 	}
 
-	/** 把新记录的轨迹点传上 GPU（重开一轮时从头传）。所有参赛粒子的点数与环形缓冲起点总是一致的 */
-	private syncTrails(frame: GlFrame, n: number) {
-		const head = frame.racers[0]?.head ?? 0;
-		const max = this.cfg.trailMax;
-		const newRound = frame.round !== this.lastRound;
-		// 轨迹写满之后点数不再变，但每记一个点整条轨迹都在环形缓冲里挪一格：那之后每次都得整条重传
-		if (!newRound && n === this.lastN && (n < max || head === this.lastHead)) return;
-		const from = newRound || n < this.lastN || n >= max ? 0 : this.lastN;
-		const count = n - from;
-		const rows = frame.activeCount;
-		// 还没有参赛粒子时什么都不记：记了"已传到第 n 个点"，等有了粒子第 0 列就永远传不上
-		// （画出来是从左上角连出来的直线）
-		if (rows <= 0) return;
-		if (count > 0) {
-			const stage = this.stage;
-			for (let r = 0; r < rows; r++) {
-				const t = frame.racers[r]!;
-				for (let k = from; k < n; k++) {
-					const src = (t.head + k) % max;
-					const dst = (r * count + (k - from)) * 2;
-					stage[dst] = t.tx[src]!;
-					stage[dst + 1] = t.ty[src]!;
-				}
-			}
-			this.gl.texSubImage2D(
-				this.gl.TEXTURE_2D,
-				0,
-				from,
-				0,
-				count,
-				rows,
-				this.gl.RG,
-				this.gl.FLOAT,
-				stage,
-			);
-		}
-		this.lastRound = frame.round;
-		this.lastN = n;
-		this.lastHead = head;
-	}
-
 	private writeBlob(at: number, blob: GlBlob) {
 		this.data[at] = blob.cx;
 		this.data[at + 1] = blob.cy;
@@ -818,22 +780,25 @@ class HeroGl implements GlRenderer {
 		const gl = this.gl;
 		const d = this.data;
 		const { lay, cfg } = this;
-		const viewW = gl.drawingBufferWidth;
-		const viewH = gl.drawingBufferHeight;
-		if (viewW !== this.viewW || viewH !== this.viewH) {
-			gl.viewport(0, 0, viewW, viewH);
-			this.viewW = viewW;
-			this.viewH = viewH;
-		}
-		try {
-			this.ensureTarget(frame.width, frame.height);
-		} catch (e) {
-			// 丢失事件是异步派发的：上下文刚丢、事件还没送到的那几帧里也会走到这里（此时
-			// drawingBufferWidth 读到 0，像是尺寸变了）。不算故障——等事件到了按丢失处理，恢复后重建
-			this.lost = true;
-			if (gl.isContextLost()) return;
-			console.error("[hero] WebGL 渲染目标建不出来，停画", e); // 画面停在上一帧，至少不每帧报错
-			return;
+		// 缓冲区的实际尺寸要向 WebGL 查询，只在尺寸变化或画布恢复时读取。
+		if (
+			frame.terrainDirty ||
+			!this.fieldTex ||
+			frame.width !== this.viewW ||
+			frame.height !== this.viewH ||
+			frame.dpr !== this.viewDpr
+		) {
+			gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+			try {
+				this.ensureTarget(frame.width, frame.height);
+			} catch (e) {
+				this.lost = true;
+				if (!gl.isContextLost()) console.error("[hero] WebGL 渲染目标建不出来，停画", e);
+				return;
+			}
+			this.viewW = frame.width;
+			this.viewH = frame.height;
+			this.viewDpr = frame.dpr;
 		}
 
 		// ── 场快照：该重算才重算 ──
@@ -878,7 +843,9 @@ class HeroGl implements GlRenderer {
 				this.writeBlob(lay.blobsNext.ofs + i * 4, next[i]!);
 			}
 		}
+		const head = frame.racers[0]?.head ?? 0;
 		d[lay.blend.ofs] = mix;
+		d[lay.blend.ofs + 1] = head;
 		const well = blobs[BLOBS]!;
 		d[lay.well.ofs] = well.cx;
 		d[lay.well.ofs + 1] = well.cy;
@@ -900,7 +867,7 @@ class HeroGl implements GlRenderer {
 			d[lay.ripples.ofs + i * 4 + 2] = rp.k;
 		}
 		gl.bufferSubData(gl.UNIFORM_BUFFER, 0, d, 0, due ? lay.levelStyle.ofs : lay.blobs.ofs);
-		this.syncTrails(frame, n);
+		this.trails.sync(frame.racers, active, frame.round);
 
 		if (due) {
 			gl.blendFunc(gl.ONE, gl.ZERO); // 整像素覆盖写，不与旧内容混合
