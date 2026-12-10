@@ -9,7 +9,7 @@ import { menuLinks, siteConfig } from "@/site.config";
 		<!-- 液态玻璃折射：横纵双线性渐变贴图（R/G 分轴编码位移），边缘向内拉、中心不变形——
 		     厚玻璃边缘的弯折方向。边缘只采样玻璃内部已提亮的内容，不会拉入外部暗色像素。
 		     滤镜宿主 svg 不能 display:none（Blink 会忽略其中的滤镜）。 -->
-		<filter id="liquid-glass-lens" x="-10%" y="-40%" width="120%" height="180%" color-interpolation-filters="sRGB">
+		<filter id="liquid-glass-lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
 			<feImage
 				href="data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%3E%3Cdefs%3E%3ClinearGradient%20id='gx'%20x1='0'%20y1='0'%20x2='1'%20y2='0'%3E%3Cstop%20offset='0'%20stop-color='rgb(255,0,0)'/%3E%3Cstop%20offset='.5'%20stop-color='rgb(128,0,0)'/%3E%3Cstop%20offset='1'%20stop-color='rgb(0,0,0)'/%3E%3C/linearGradient%3E%3ClinearGradient%20id='gy'%20x1='0'%20y1='0'%20x2='0'%20y2='1'%3E%3Cstop%20offset='0'%20stop-color='rgb(0,255,0)'/%3E%3Cstop%20offset='.5'%20stop-color='rgb(0,128,0)'/%3E%3Cstop%20offset='1'%20stop-color='rgb(0,0,0)'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width='100%25'%20height='100%25'%20fill='url(%23gy)'/%3E%3Crect%20width='100%25'%20height='100%25'%20fill='url(%23gx)'%20style='mix-blend-mode:screen'/%3E%3C/svg%3E"
 				x="0"
@@ -28,14 +28,14 @@ import { menuLinks, siteConfig } from "@/site.config";
 </svg>
 
 <header class="glass-header glass-surface" id="main-header">
-	<span class="glass-layers" aria-hidden="true"><span class="glass-optical"></span><span class="glass-warp"></span></span>
+	<span class="glass-layers" aria-hidden="true"><span class="glass-optical"></span></span>
 	<span class="glass-tint" aria-hidden="true"></span>
 	<a class="glass-brand" href="/" aria-label={`${siteConfig.title} · 首页`}>
 		<img alt="" src="/killua.webp" width="38" height="38" />
 		<span>{siteConfig.title}</span>
 	</a>
 	<nav class="glass-nav glass-surface" aria-label="主导航" id="navigation-menu">
-		<span class="glass-layers" aria-hidden="true"><span class="glass-optical"></span><span class="glass-warp"></span></span>
+		<span class="glass-layers" aria-hidden="true"><span class="glass-optical"></span></span>
 		<span class="glass-tint" aria-hidden="true"></span>
 		<glass-navigation>
 			<span class="glass-indicator" aria-hidden="true"></span>
@@ -66,11 +66,10 @@ import { menuLinks, siteConfig } from "@/site.config";
 		--glass-tint: color-mix(in srgb, var(--color-global-bg) calc(28% + var(--glass-strength) * 4.5%), transparent);
 		--glass-edge-tint: color-mix(in srgb, var(--color-global-bg) calc(25% + var(--glass-strength) * 2.5%), transparent);
 		--glass-brightness: 1.06;
-		--glass-lens: url(#liquid-glass-lens);
 		--rim-peak: rgb(255 255 255 / 58%);
 		--rim-faint: rgb(255 255 255 / 15%);
-		--rim-blue: rgb(150 200 255 / 18%);
-		--rim-pink: rgb(255 155 195 / 13%);
+		--rim-blue: rgb(200 225 255 / 48%);
+		--rim-pink: rgb(250 215 229 / 40%);
 		--glass-glow: rgb(255 255 255 / 24%);
 		--glass-shadow: rgb(26 36 48 / 9%);
 		/* 浅底上用蓝灰玻璃和明暗清楚的边缘标出滑块。 */
@@ -91,8 +90,8 @@ import { menuLinks, siteConfig } from "@/site.config";
 		--glass-brightness: 1.38;
 		--rim-peak: rgb(255 255 255 / 30%);
 		--rim-faint: rgb(255 255 255 / 9%);
-		--rim-blue: rgb(130 180 255 / 14%);
-		--rim-pink: rgb(255 145 190 / 10%);
+		--rim-blue: rgb(168 204 240 / 24%);
+		--rim-pink: rgb(229 179 198 / 19%);
 		--glass-glow: rgb(255 255 255 / 15%);
 		--glass-shadow: rgb(0 0 0 / 30%);
 		--chip-fill: color-mix(in srgb, var(--color-global-text) 7%, transparent);
@@ -107,44 +106,32 @@ import { menuLinks, siteConfig } from "@/site.config";
 	}
 	.glass-layers,
 	.glass-tint,
-	.glass-surface::after {
+	.glass-tint::after {
 		position: absolute;
 		inset: 0;
-		z-index: -1;
 		border-radius: inherit;
 		pointer-events: none;
 	}
-	.glass-surface::after {
-		content: "";
+	.glass-layers,
+	.glass-tint {
+		z-index: -1;
 	}
-	/* 采样层包在裁剪盒里：光学/位移层比可见玻璃大 2rem，位移采样落在玻璃外一圈
-	   真实且已经同样提亮过的内容上，不会拉入快照边界外的原始像素；溢出被裁掉。 */
+	/* 采样层略大于玻璃；在胶囊轮廓处裁剪，保留边缘的背景折射。 */
 	.glass-layers {
 		overflow: hidden;
 	}
-	.glass-optical,
-	.glass-warp {
-		position: absolute;
-		inset: -2rem;
-		pointer-events: none;
-	}
-	/* 默认（WebKit/Gecko）：基础光学层承担模糊、饱和与提亮。 */
 	.glass-optical {
+		position: absolute;
+		/* 原生模糊只需覆盖卷积边缘。位移还要读取外圈内容，因此单独保留 2rem。 */
+		inset: max(-2rem, calc(-3 * var(--glass-blur)));
+		pointer-events: none;
 		-webkit-backdrop-filter: blur(var(--glass-blur)) saturate(135%) brightness(var(--glass-brightness));
 		backdrop-filter: blur(var(--glass-blur)) saturate(135%) brightness(var(--glass-brightness));
 	}
-	.glass-warp {
-		display: none;
-	}
-	/* Chromium：单层同时承担位移+模糊+饱和+提亮，避免双层 backdrop 叠加的合成误差。
-	   Safari/Firefox 的声明虽合法但不渲染 SVG 位移，故用引擎嗅探切换。 */
+	/* Chromium 的同一采样层额外承担 SVG 折射。 */
 	.glass-surface[data-warp] .glass-optical {
-		display: none;
-	}
-	.glass-surface[data-warp] .glass-warp {
-		display: block;
-		-webkit-backdrop-filter: var(--glass-lens) blur(var(--glass-blur)) saturate(135%) brightness(var(--glass-brightness));
-		backdrop-filter: var(--glass-lens) blur(var(--glass-blur)) saturate(135%) brightness(var(--glass-brightness));
+		inset: -2rem;
+		backdrop-filter: url("#liquid-glass-lens") blur(var(--glass-blur)) saturate(135%) brightness(var(--glass-brightness));
 	}
 	.glass-tint {
 		/* 不支持 backdrop-filter 时使用实色，保证文字可读。 */
@@ -152,8 +139,8 @@ import { menuLinks, siteConfig } from "@/site.config";
 		box-shadow:
 			0 14px 36px -18px var(--glass-shadow),
 			0 2px 10px -6px var(--glass-shadow),
-			inset 0 1px 0.5px rgb(255 255 255 / 24%),
-			inset 0 -10px 14px -12px rgb(255 255 255 / 9%);
+			inset 0 1px 0.75px rgb(255 255 255 / 44%),
+			inset 0 -1px 1px color-mix(in srgb, var(--color-global-text) 11%, transparent);
 	}
 	@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background-color: color-mix(in srgb, white calc(20% * 2), transparent)) {
 		.glass-tint {
@@ -163,28 +150,19 @@ import { menuLinks, siteConfig } from "@/site.config";
 				linear-gradient(90deg, var(--glass-edge-tint), var(--glass-tint) 18% 82%, var(--glass-edge-tint));
 		}
 	}
-	.glass-surface::after {
+	.glass-tint::after {
 		/* 边缘环：主高光弧朝向光源（--light-angle），两侧带轻微蓝/粉色散，模拟厚玻璃镜边。 */
+		content: "";
 		padding: var(--glass-rim-width, 1.1px);
 		background:
 			conic-gradient(
-				from calc(var(--light-angle, 310deg) - 69deg),
-				transparent 0deg 48deg,
-				var(--rim-blue) 80deg,
-				transparent 116deg 360deg
-			),
-			conic-gradient(
-				from calc(var(--light-angle, 310deg) - 91deg),
-				transparent 0deg 48deg,
-				var(--rim-pink) 80deg,
-				transparent 116deg 360deg
-			),
-			conic-gradient(
 				from calc(var(--light-angle, 310deg) - 130deg),
 				transparent 0deg,
-				var(--rim-faint) 80deg,
+				var(--rim-faint) 78deg,
+				var(--rim-pink) 109deg,
 				var(--rim-peak) 130deg,
-				var(--rim-faint) 180deg,
+				var(--rim-blue) 153deg,
+				var(--rim-faint) 182deg,
 				transparent 260deg 360deg
 			),
 			var(--glass-bevel, none);
@@ -239,7 +217,6 @@ import { menuLinks, siteConfig } from "@/site.config";
 	}
 	.glass-nav .glass-layers,
 	.glass-nav .glass-tint,
-	.glass-nav::after,
 	glass-navigation :global(.glass-nav-icon) {
 		display: none;
 	}
@@ -286,12 +263,7 @@ import { menuLinks, siteConfig } from "@/site.config";
 		opacity: 0;
 		pointer-events: none;
 		background:
-			linear-gradient(
-				168deg,
-				rgb(255 255 255 / 38%) 0%,
-				rgb(255 255 255 / 10%) 36%,
-				transparent 68%
-			),
+			radial-gradient(ellipse 80% 68% at 32% 0%, rgb(255 255 255 / 48%), transparent 95%),
 			var(--chip-fill);
 		-webkit-backdrop-filter: blur(var(--chip-blur, var(--glass-blur))) saturate(180%);
 		backdrop-filter: blur(var(--chip-blur, var(--glass-blur))) saturate(180%);
@@ -313,12 +285,7 @@ import { menuLinks, siteConfig } from "@/site.config";
 	}
 	:global([data-theme="dark"]) .glass-indicator {
 		background:
-			linear-gradient(
-				168deg,
-				rgb(255 255 255 / 20%) 0%,
-				rgb(255 255 255 / 4%) 42%,
-				rgb(0 0 0 / 22%) 100%
-			),
+			radial-gradient(ellipse 80% 68% at 32% 0%, rgb(255 255 255 / 22%), transparent 95%),
 			var(--chip-fill);
 		box-shadow:
 			inset 0 1.2px 0.8px var(--chip-highlight),
@@ -435,8 +402,7 @@ import { menuLinks, siteConfig } from "@/site.config";
 			border-radius: 2.25rem;
 		}
 		.glass-nav .glass-layers,
-		.glass-nav .glass-tint,
-		.glass-nav::after { display: block; }
+		.glass-nav .glass-tint { display: block; }
 		.glass-nav .glass-indicator {
 			background:
 				radial-gradient(ellipse 58% 23% at 26% 0%, var(--chip-highlight), transparent 90%),
@@ -485,10 +451,7 @@ import { menuLinks, siteConfig } from "@/site.config";
 		.glass-actions :global(.appearance-settings-button) { transition: none; }
 	}
 	@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-		.glass-surface .glass-optical,
-		.glass-surface .glass-warp,
-		.glass-surface[data-warp] .glass-optical,
-		.glass-surface[data-warp] .glass-warp {
+		.glass-surface .glass-optical {
 			display: none;
 		}
 		.glass-tint {
@@ -499,7 +462,7 @@ import { menuLinks, siteConfig } from "@/site.config";
 				0 2px 10px -6px var(--glass-shadow),
 				inset 0 0 0 1px var(--color-muted);
 		}
-		.glass-surface::after {
+		.glass-tint::after {
 			display: none;
 		}
 		.glass-indicator,
@@ -586,7 +549,10 @@ import { menuLinks, siteConfig } from "@/site.config";
 			const header = this.closest<HTMLElement>("header");
 			const indicator = this.querySelector<HTMLElement>(".glass-indicator");
 			const navigation = this.closest<HTMLElement>("nav");
-			if (!header || !indicator || !navigation) return;
+			const headerTint = header?.querySelector<HTMLElement>(":scope > .glass-tint");
+			const navTint = navigation?.querySelector<HTMLElement>(":scope > .glass-tint");
+			if (!header || !indicator || !navigation || !headerTint || !navTint) return;
+			const settingsPanel = header.querySelector(".appearance-settings-panel");
 			// SVG backdrop 位移在 Chromium 渲染，其他引擎用基础玻璃。
 			header.toggleAttribute("data-warp", /(?:Chrome|Chromium|Edg)\//.test(navigator.userAgent));
 			const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -865,13 +831,17 @@ import { menuLinks, siteConfig } from "@/site.config";
 				this.#labelBounce?.cancel();
 				if (gesture?.dragging) updateDragPosition(gesture);
 			}, { signal });
-			// 高光位置与光源角度都用百分比/角度保留，离开后停在最后状态，不再复位到固定坐标。
-			const startGlow = Number.parseFloat(header.style.getPropertyValue("--glass-x"));
-			const startAngle = Number.parseFloat(getComputedStyle(header).getPropertyValue("--light-angle"));
-			let glowPosition = Number.isFinite(startGlow) ? startGlow : 30;
-			let lightAngle = Number.isFinite(startAngle) ? (((startAngle % 360) + 360) % 360) : 310;
-			let glowTarget = glowPosition;
-			let angleTarget = lightAngle;
+			// 顶栏与移动底栏各自保留上次的光源位置。变量只写到装饰层，导航内容不继承。
+			const readLight = (tint: HTMLElement) => ({
+				tint,
+				glow: Number.parseFloat(tint.style.getPropertyValue("--glass-x") || "30"),
+				angle: Number.parseFloat(tint.style.getPropertyValue("--light-angle") || "310"),
+			});
+			const topLight = readLight(headerTint);
+			const bottomLight = readLight(navTint);
+			let light = topLight;
+			let glowTarget = light.glow;
+			let angleTarget = light.angle;
 			let lastFrame = 0;
 			let lightPoint: { x: number; y: number; withinNavigation: boolean } | null = null;
 			const followLight = (now: number) => {
@@ -880,8 +850,10 @@ import { menuLinks, siteConfig } from "@/site.config";
 				if (lightPoint) {
 					const headerRect = header.getBoundingClientRect();
 					const navRect = lightPoint.withinNavigation ? navigation.getBoundingClientRect() : headerRect;
-					const rect = navRect.top >= headerRect.bottom ? navRect : headerRect;
+					const atBottom = lightPoint.withinNavigation && navRect.top >= headerRect.bottom;
+					const rect = atBottom ? navRect : headerRect;
 					if (rect.width) {
+						light = atBottom ? bottomLight : topLight;
 						glowTarget = Math.max(0, Math.min(100, ((lightPoint.x - rect.left) / rect.width) * 100));
 						const angle = Math.atan2(lightPoint.y - (rect.top + rect.height / 2), lightPoint.x - (rect.left + rect.width / 2));
 						angleTarget = ((angle * (180 / Math.PI) + 450) % 360);
@@ -891,20 +863,24 @@ import { menuLinks, siteConfig } from "@/site.config";
 				const elapsed = lastFrame ? Math.min(now - lastFrame, 64) : 16;
 				lastFrame = now;
 				const ease = 1 - Math.exp(-elapsed / 65);
-				glowPosition += (glowTarget - glowPosition) * ease;
+				const glowDelta = glowTarget - light.glow;
 				// 角度走最短弧，避免从 350° 追 10° 时反向转一大圈。
-				const shortestAngle = ((((angleTarget - lightAngle) % 360) + 540) % 360) - 180;
-				lightAngle = (((lightAngle + shortestAngle * ease) % 360) + 360) % 360;
-				const glowSettled = Math.abs(glowTarget - glowPosition) < 0.02;
+				const shortestAngle = ((((angleTarget - light.angle) % 360) + 540) % 360) - 180;
+				const glowSettled = Math.abs(glowDelta) < 0.02;
 				const angleSettled = Math.abs(shortestAngle) < 0.05;
-				if (glowSettled) glowPosition = glowTarget;
-				if (angleSettled) lightAngle = angleTarget;
-				header.style.setProperty("--glass-x", `${glowPosition}%`);
-				header.style.setProperty("--light-angle", `${lightAngle}deg`);
+				if (glowDelta !== 0) {
+					light.glow = glowSettled ? glowTarget : light.glow + glowDelta * ease;
+					light.tint.style.setProperty("--glass-x", `${light.glow}%`);
+				}
+				if (shortestAngle !== 0) {
+					light.angle = angleSettled ? angleTarget : (light.angle + shortestAngle * ease + 360) % 360;
+					light.tint.style.setProperty("--light-angle", `${light.angle}deg`);
+				}
 				if (!glowSettled || !angleSettled) this.#frame = requestAnimationFrame(followLight);
 			};
 			const aimLight = (event: PointerEvent) => {
 				if (reducedMotion.matches || solidGlass.matches) return;
+				if (event.target instanceof Node && settingsPanel?.contains(event.target)) return;
 				lightPoint = {
 					x: event.clientX,
 					y: event.clientY,
@@ -946,8 +922,14 @@ import { menuLinks, siteConfig } from "@/site.config";
 				const nextHeader = newDocument.getElementById("main-header");
 				if (!nextHeader) return;
 				nextHeader.toggleAttribute("data-warp", header.hasAttribute("data-warp"));
-				for (const property of ["--glass-x", "--light-angle"]) {
-					nextHeader.style.setProperty(property, header.style.getPropertyValue(property));
+				for (const [selector, source] of [
+					[":scope > .glass-tint", headerTint],
+					[".glass-nav > .glass-tint", navTint],
+				] as const) {
+					const nextTint = nextHeader.querySelector<HTMLElement>(selector);
+					for (const property of ["--glass-x", "--light-angle"]) {
+						nextTint?.style.setProperty(property, source.style.getPropertyValue(property));
+					}
 				}
 				const nextIndicator = nextHeader.querySelector<HTMLElement>(".glass-indicator");
 				if (reducedMotion.matches || !this.hasAttribute("data-ready") || !nextIndicator) return;
