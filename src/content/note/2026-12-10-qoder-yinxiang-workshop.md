@@ -11,8 +11,8 @@ draft: false
 
 11 月底，我和两个队友参加了阿里天池的 2026 Qoder 高校创造力大赛，在 LifeHack 赛道做了个小网站「印像工坊」。把猫的照片做成立牌，或者拿社团 Logo 做个钥匙扣，都不用自己建模。
 
-我把我们仨讨论好的方案图发给 Qoder，让它搭了第一版。之后大家就拿自己的图去试，哪儿不好用就一起改。
+我们仨一起定方案，用 Qoder 把网站做了出来。后来我把作品发到小红书，还拿了个分享传播奖。
 
 ![印像工坊里，左边是橘猫的原图，中间是加了底座的立牌预览。](/images/qoder-yinxiang-workshop/standee.png)
 
-[印像工坊](https://tietie-studio-jvd7szeaaym.qoder.zone/) · [我们在天池发的参赛帖](https://tianchi.aliyun.com/forum/post/1119659)
+[印像工坊](https://tietie-studio-jvd7szeaaym.qoder.zone/) · [我们在天池发的参赛帖](https://tianchi.aliyun.com/forum/post/1119659) · [官方获奖公示](https://tianchi.aliyun.com/competition/entrance/532536/customize922)
