@@ -74,6 +74,8 @@
 		color-scheme: light dark;
 		accent-color: var(--color-accent);
 		scrollbar-gutter: stable;
+		/* 整页快照会在淡出期间截住导航的 pointerdown。玻璃栏始终使用实时 DOM。 */
+		view-transition-name: none;
 
 		&[data-theme="light"] {
 			color-scheme: light;
@@ -98,6 +100,20 @@
 		   仅在 .theme-transition（用户手动切换主题）时启用过渡。 */
 	}
 
+	::view-transition {
+		pointer-events: none;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		html[data-astro-transition] #main {
+			view-transition-name: var(--content-transition-name, page-content);
+		}
+		/* 正文交叉淡化，长文章与短列表之间无需插值高度和位置。 */
+		::view-transition-group(page-content) {
+			animation-name: none;
+		}
+	}
+
 	.site-body {
 		--site-gutter: 1rem;
 		--site-top-space: 2rem;
@@ -119,8 +135,7 @@
 			--mobile-nav-bottom: calc(0.625rem + env(safe-area-inset-bottom, 0px));
 			--mobile-nav-clearance: calc(var(--mobile-nav-height) + var(--mobile-nav-bottom) + 0.75rem);
 			scroll-padding-block-end: var(--mobile-nav-clearance);
-			/* 手机换页时保持两条玻璃栏实时采样，避开整页快照的混合。 */
-			view-transition-name: none;
+			--content-transition-name: none;
 		}
 		.site-body {
 			padding-block-end: var(--mobile-nav-clearance);
