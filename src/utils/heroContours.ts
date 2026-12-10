@@ -27,25 +27,22 @@ export interface ContourGrid {
 
 /** 各条等高线名下的格子下标（左上角采样点的下标），升序 */
 export interface ContourBuckets {
-	/** 第 k 条等高线的格子是 cells.subarray(k × capacity, k × capacity + counts[k]) */
-	cells: Int32Array;
+	cells: Int32Array[];
 	counts: Int32Array;
-	capacity: number;
+	/** 滚动保存一行采样点的档位下标，每个采样点只查一次档位 */
+	row: Uint32Array;
 }
 
-/** 一条等高线最多跨遍所有格子，所以每条的容量都是格子总数 */
-export function createContourBuckets(levelCount: number, cellCount: number): ContourBuckets {
+export function createContourBuckets(levelCount: number, rowWidth: number): ContourBuckets {
 	return {
-		cells: new Int32Array(levelCount * cellCount),
+		cells: Array.from({ length: levelCount }, () => new Int32Array(0)),
 		counts: new Int32Array(levelCount),
-		capacity: cellCount,
+		row: new Uint32Array(rowWidth),
 	};
 }
 
-/** 第 k 条等高线名下的格子（配合 bucketContourCells 的结果使用） */
 export function bucketCells(buckets: ContourBuckets, k: number): Int32Array {
-	const start = k * buckets.capacity;
-	return buckets.cells.subarray(start, start + buckets.counts[k]!);
+	return buckets.cells[k]!.subarray(0, buckets.counts[k]);
 }
 
 /**
@@ -76,33 +73,35 @@ export function bucketContourCells(
 		return k;
 	};
 
-	// 格子下标 = 左上角采样点的下标（每行 nx − 1 个格子，但下标按 nx 一行编）
+	// 格子跨过的档位范围是 [atLeast(最小角值), atLeast(最大角值))。atLeast 单调，
+	// 可以先给每个采样点分档，再取四角的最小 / 最大下标。读过的上一行就地换成下一行。
+	const { row, cells, counts } = out;
+	for (let i = 0; i < nx; i++) row[i] = atLeast(field[i]!);
 	for (let j = 0; j < ny - 1; j++) {
 		const r0 = j * nx;
 		const r1 = r0 + nx;
-		for (let i = 0; i < nx - 1; i++) {
-			const a = field[r0 + i]!;
-			const b = field[r0 + i + 1]!;
-			const d = field[r1 + i]!;
-			const e = field[r1 + i + 1]!;
-			let lo = a;
-			if (b < lo) lo = b;
-			if (d < lo) lo = d;
-			if (e < lo) lo = e;
-			let hi = a;
-			if (b > hi) hi = b;
-			if (d > hi) hi = d;
-			if (e > hi) hi = e;
-			if (lo === hi) continue; // 平的格子（核的支撑之外场值恒为 0）不跨任何等高线
-			// 跨过的是落在 [lo, hi) 里的档位
-			const end = atLeast(hi);
-			const cells = out.cells;
-			const counts = out.counts;
-			const capacity = out.capacity;
-			for (let k = atLeast(lo); k < end; k++) {
-				cells[k * capacity + counts[k]!] = r0 + i;
-				counts[k] = counts[k]! + 1;
+		let topLeft = row[0]!;
+		let bottomLeft = atLeast(field[r1]!);
+		row[0] = bottomLeft;
+		for (let i = 1; i < nx; i++) {
+			const topRight = row[i]!;
+			const bottomRight = atLeast(field[r1 + i]!);
+			row[i] = bottomRight;
+			const lo = Math.min(topLeft, topRight, bottomLeft, bottomRight);
+			const hi = Math.max(topLeft, topRight, bottomLeft, bottomRight);
+			for (let k = lo; k < hi; k++) {
+				let bucket = cells[k]!;
+				const n = counts[k]!;
+				if (n === bucket.length) {
+					const larger = new Int32Array(Math.max(32, n * 2));
+					larger.set(bucket);
+					cells[k] = bucket = larger;
+				}
+				bucket[n] = r0 + i - 1;
+				counts[k] = n + 1;
 			}
+			topLeft = topRight;
+			bottomLeft = bottomRight;
 		}
 	}
 }

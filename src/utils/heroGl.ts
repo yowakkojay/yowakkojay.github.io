@@ -66,9 +66,10 @@ export interface GlFrame {
 	/** 前 12 个是地形核，最后一个是当前帧的指针势阱 */
 	blobs: readonly GlBlob[];
 	/** 地形核在 simT + terrainSpan 时刻的位置与幅度（下一张场快照用） */
-	blobsNext: readonly GlBlob[];
+	nextBlobs(): readonly GlBlob[];
 	starts: readonly { x: number; y: number }[];
 	racers: readonly GlRacer[];
+	round: number; // 同一点数也可能属于新一轮
 	activeCount: number;
 	selected: number;
 	ripples: readonly GlRipple[];
@@ -130,10 +131,10 @@ const layout = (cfg: GlConfig) => {
 	const heads = block(well.ofs + well.n, racers * 4);
 	const starts = block(heads.ofs + heads.n, cfg.maxStarts * 4);
 	const ripples = block(starts.ofs + starts.n, cfg.maxRipples * 4);
-	const blobs = block(ripples.ofs + ripples.n, BLOBS * 4);
-	const levelStyle = block(blobs.ofs + blobs.n, cfg.levels.length * 4);
-	const blobsNext = block(levelStyle.ofs + levelStyle.n, BLOBS * 4);
-	const blend = block(blobsNext.ofs + blobsNext.n, 4);
+	const blend = block(ripples.ofs + ripples.n, 4);
+	const blobs = block(blend.ofs + blend.n, BLOBS * 4);
+	const blobsNext = block(blobs.ofs + blobs.n, BLOBS * 4);
+	const levelStyle = block(blobsNext.ofs + blobsNext.n, cfg.levels.length * 4);
 	return {
 		view,
 		pointer,
@@ -148,7 +149,7 @@ const layout = (cfg: GlConfig) => {
 		levelStyle,
 		blobsNext,
 		blend,
-		total: blend.ofs + blend.n,
+		total: levelStyle.ofs + levelStyle.n,
 	};
 };
 type Layout = ReturnType<typeof layout>;
@@ -158,7 +159,7 @@ const float = (x: number) => x.toFixed(4);
 const sources = (cfg: GlConfig) => {
 	const racers = cfg.maxStarts * cfg.optCount;
 	const levels = cfg.levels.length;
-	// 各个着色器共用的一块 uniform：每帧由主线程整块写入。GLSL ES 3.00 不支持在声明里写 binding，
+	// 各个着色器共用的一块 uniform：每帧只上传本帧使用的前缀。GLSL ES 3.00 不支持在声明里写 binding，
 	// 用的是 uniform 块的默认槽位 0（JS 里把缓冲绑到 0 号槽即可）
 	const common = `layout(std140) uniform Frame {
 	vec4 uView; // width, height, dpr, unit（CSS px）
@@ -170,10 +171,10 @@ const sources = (cfg: GlConfig) => {
 	vec4 uHeads[${racers}];
 	vec4 uStarts[${cfg.maxStarts}];
 	vec4 uRipples[${cfg.maxRipples}];
-	vec4 uBlobs[${BLOBS}];
-	vec2 uLevelStyle[${levels}]; // width, alpha
-	vec4 uBlobsNext[${BLOBS}]; // 下一张场快照的核
 	vec4 uBlend; // x: 两张场快照之间的插值系数
+	vec4 uBlobs[${BLOBS}];
+	vec4 uBlobsNext[${BLOBS}]; // 下一张场快照的核
+	vec2 uLevelStyle[${levels}]; // width, alpha
 };`;
 	const header = `#version 300 es
 precision highp float;
@@ -515,7 +516,7 @@ class HeroGl implements GlRenderer {
 	private readonly gl: WebGL2RenderingContext;
 	private readonly cfg: GlConfig;
 	private readonly lay: Layout;
-	/** 每帧整块写进 uniform 的数据 */
+	/** uniform 上传暂存区 */
 	private readonly data: Float32Array;
 	/** 追加轨迹点时上传用的暂存区 */
 	private readonly stage: Float32Array;
@@ -535,6 +536,7 @@ class HeroGl implements GlRenderer {
 	private viewH = 0;
 	private lastN = 0; // 上次同步时每条轨迹的点数与环形缓冲的起点（点数为 0 = 还没传过）
 	private lastHead = 0;
+	private lastRound = -1;
 	private ink = ""; // 已解析进 uniform 的颜色
 	private accent = "";
 	private lost = false;
@@ -582,13 +584,12 @@ class HeroGl implements GlRenderer {
 		}
 	};
 
-	constructor(canvas: HTMLCanvasElement, cfg: GlConfig, attached: boolean) {
+	constructor(gl: WebGL2RenderingContext, cfg: GlConfig) {
 		this.cfg = cfg;
 		this.lay = layout(cfg);
 		this.data = new Float32Array(this.lay.total);
-		this.stage = new Float32Array(cfg.maxStarts * cfg.optCount * cfg.trailMax * 4);
-		const gl = canvas.getContext("webgl2", ATTRIBUTES);
-		if (!gl) throw new Error("WebGL2 unavailable");
+		this.stage = new Float32Array(cfg.maxStarts * cfg.optCount * cfg.trailMax * 2);
+		const canvas = gl.canvas as HTMLCanvasElement;
 		this.gl = gl;
 		const swatch = document.createElement("canvas");
 		swatch.width = swatch.height = 1;
@@ -596,19 +597,15 @@ class HeroGl implements GlRenderer {
 		if (!sctx) throw new Error("2D canvas unavailable");
 		this.swatch = sctx;
 		this.createObjects();
-		this.ensureTarget(canvas.width, canvas.height); // 渲染目标得建得出来，否则这台设备用不了
-		if (attached) {
-			// 挂在页面画布上的才管上下文丢失、才允许退役后接回来（探测用的离屏画布用不着）
-			const el = gl.canvas as HTMLCanvasElement;
-			el.addEventListener("webglcontextlost", this.onLost);
-			el.addEventListener("webglcontextrestored", this.onRestored);
-			retired.set(el, this);
-		}
+
+		canvas.addEventListener("webglcontextlost", this.onLost);
+		canvas.addEventListener("webglcontextrestored", this.onRestored);
+		retired.set(canvas, this);
 	}
 
 	/** 一次渲染之后状态是否正常（探测用） */
 	ok() {
-		return !this.gl.isContextLost() && this.gl.getError() === this.gl.NO_ERROR;
+		return !this.lost && !this.gl.isContextLost() && this.gl.getError() === this.gl.NO_ERROR;
 	}
 
 	private program(vert: string, frag: string): WebGLProgram {
@@ -666,7 +663,7 @@ class HeroGl implements GlRenderer {
 		this.trailTex = gl.createTexture()!;
 		gl.activeTexture(gl.TEXTURE1);
 		gl.bindTexture(gl.TEXTURE_2D, this.trailTex);
-		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, cfg.trailMax, cfg.maxStarts * cfg.optCount);
+		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG32F, cfg.trailMax, cfg.maxStarts * cfg.optCount);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -683,12 +680,13 @@ class HeroGl implements GlRenderer {
 
 		this.ubo = gl.createBuffer()!;
 		gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.ubo);
-		gl.bufferData(gl.UNIFORM_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
 		// 不随帧变的部分：每条等高线的线宽与透明度
 		for (let k = 0; k < cfg.levels.length; k++) {
 			this.data[lay.levelStyle.ofs + k * 4] = cfg.levels[k]!.width;
 			this.data[lay.levelStyle.ofs + k * 4 + 1] = cfg.levels[k]!.alpha;
 		}
+
+		gl.bufferData(gl.UNIFORM_BUFFER, this.data, gl.DYNAMIC_DRAW);
 
 		// 没有顶点属性：绑一个空的 VAO 即可
 		this.vao = gl.createVertexArray()!;
@@ -771,9 +769,10 @@ class HeroGl implements GlRenderer {
 	private syncTrails(frame: GlFrame, n: number) {
 		const head = frame.racers[0]?.head ?? 0;
 		const max = this.cfg.trailMax;
+		const newRound = frame.round !== this.lastRound;
 		// 轨迹写满之后点数不再变，但每记一个点整条轨迹都在环形缓冲里挪一格：那之后每次都得整条重传
-		if (n === this.lastN && (n < max || head === this.lastHead)) return;
-		const from = n < this.lastN || n >= max ? 0 : this.lastN;
+		if (!newRound && n === this.lastN && (n < max || head === this.lastHead)) return;
+		const from = newRound || n < this.lastN || n >= max ? 0 : this.lastN;
 		const count = n - from;
 		const rows = frame.activeCount;
 		// 还没有参赛粒子时什么都不记：记了"已传到第 n 个点"，等有了粒子第 0 列就永远传不上
@@ -785,7 +784,7 @@ class HeroGl implements GlRenderer {
 				const t = frame.racers[r]!;
 				for (let k = from; k < n; k++) {
 					const src = (t.head + k) % max;
-					const dst = (r * count + (k - from)) * 4;
+					const dst = (r * count + (k - from)) * 2;
 					stage[dst] = t.tx[src]!;
 					stage[dst + 1] = t.ty[src]!;
 				}
@@ -797,13 +796,21 @@ class HeroGl implements GlRenderer {
 				0,
 				count,
 				rows,
-				this.gl.RGBA,
+				this.gl.RG,
 				this.gl.FLOAT,
 				stage,
 			);
 		}
+		this.lastRound = frame.round;
 		this.lastN = n;
 		this.lastHead = head;
+	}
+
+	private writeBlob(at: number, blob: GlBlob) {
+		this.data[at] = blob.cx;
+		this.data[at + 1] = blob.cy;
+		this.data[at + 2] = blob.ampNow;
+		this.data[at + 3] = blob.invR2;
 	}
 
 	render(frame: GlFrame): void {
@@ -839,7 +846,7 @@ class HeroGl implements GlRenderer {
 			? 0
 			: Math.min(1, Math.max(0, (frame.simT - this.fieldAtSim) / frame.terrainSpan));
 
-		// ── 每帧的 uniform：整块写进暂存区，一次上传 ──
+		// ── 每帧的 uniform：动态数据排在前面，一次上传 ──
 		const starts = Math.min(frame.starts.length, cfg.maxStarts);
 		const active = Math.min(frame.activeCount, cfg.maxStarts * cfg.optCount);
 		const n = frame.racers[0]?.n ?? 0;
@@ -864,22 +871,12 @@ class HeroGl implements GlRenderer {
 			this.accent = frame.accent;
 		}
 		const blobs = frame.blobs;
-		for (let i = 0; i < BLOBS; i++) {
-			const b = blobs[i]!;
-			const at = lay.blobs.ofs + i * 4;
-			d[at] = b.cx;
-			d[at + 1] = b.cy;
-			d[at + 2] = b.ampNow;
-			d[at + 3] = b.invR2;
-		}
-		const next = frame.blobsNext;
-		for (let i = 0; i < BLOBS; i++) {
-			const b = next[i]!;
-			const at = lay.blobsNext.ofs + i * 4;
-			d[at] = b.cx;
-			d[at + 1] = b.cy;
-			d[at + 2] = b.ampNow;
-			d[at + 3] = b.invR2;
+		if (due) {
+			const next = frame.nextBlobs();
+			for (let i = 0; i < BLOBS; i++) {
+				this.writeBlob(lay.blobs.ofs + i * 4, blobs[i]!);
+				this.writeBlob(lay.blobsNext.ofs + i * 4, next[i]!);
+			}
 		}
 		d[lay.blend.ofs] = mix;
 		const well = blobs[BLOBS]!;
@@ -902,7 +899,7 @@ class HeroGl implements GlRenderer {
 			d[lay.ripples.ofs + i * 4 + 1] = rp.y;
 			d[lay.ripples.ofs + i * 4 + 2] = rp.k;
 		}
-		gl.bufferSubData(gl.UNIFORM_BUFFER, 0, d);
+		gl.bufferSubData(gl.UNIFORM_BUFFER, 0, d, 0, due ? lay.levelStyle.ofs : lay.blobs.ofs);
 		this.syncTrails(frame, n);
 
 		if (due) {
@@ -917,7 +914,6 @@ class HeroGl implements GlRenderer {
 
 		// ── 每帧的两步 ──
 		// 1) 轨迹层：清空的画布上叠轨迹、迭代点、粒子、光晕、涟漪
-		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.clear(gl.COLOR_BUFFER_BIT);
 		gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 		gl.useProgram(this.progs.lines);
@@ -976,61 +972,51 @@ function revive(canvas: HTMLCanvasElement): GlRenderer | null {
 	return prev?.revive() ? prev : null;
 }
 
-/** 探测：在一块离屏画布上把整套着色器编译、链接、渲染一遍，确认这台设备能用 */
-function probe(cfg: GlConfig): { ok: boolean; why?: unknown } {
-	const canvas = document.createElement("canvas");
-	canvas.width = 64;
-	canvas.height = 64;
+/** 在实际渲染上下文上试画小场景，成功后直接用这套程序和缓冲绘制首页。 */
+function checkRenderer(renderer: HeroGl, cfg: GlConfig) {
 	const racers = cfg.maxStarts * cfg.optCount;
-	const racer = (): GlRacer => ({
-		tx: new Float32Array(cfg.trailMax).fill(32),
-		ty: new Float32Array(cfg.trailMax).fill(32),
+	const racer: GlRacer = {
+		tx: Float32Array.of(32, 32),
+		ty: Float32Array.of(32, 32),
 		head: 0,
 		n: 2,
 		state: { x: 32, y: 32 },
+	};
+	renderer.render({
+		width: 64,
+		height: 64,
+		dpr: 1,
+		unit: 64,
+		pointerX: 32,
+		pointerY: 32,
+		presence: 1,
+		env: 1,
+		simT: 0,
+		terrainSpan: 0.05,
+		terrainDirty: true,
+		ink: "#000",
+		accent: "#f00",
+		blobs: Array.from({ length: BLOBS + 1 }, () => ({
+			cx: 32,
+			cy: 32,
+			ampNow: 1,
+			invR2: 0.01,
+		})),
+		nextBlobs: () =>
+			Array.from({ length: BLOBS }, () => ({
+				cx: 36,
+				cy: 32,
+				ampNow: 1,
+				invR2: 0.01,
+			})),
+		starts: [{ x: 8, y: 8 }],
+		racers: Array<GlRacer>(racers).fill(racer),
+		activeCount: racers,
+		round: -1,
+		selected: 0,
+		ripples: [{ x: 32, y: 32, k: 0.5 }],
 	});
-	try {
-		const renderer = new HeroGl(canvas, cfg, false);
-		try {
-			renderer.render({
-				width: 64,
-				height: 64,
-				dpr: 1,
-				unit: 64,
-				pointerX: 32,
-				pointerY: 32,
-				presence: 1,
-				env: 1,
-				simT: 0,
-				terrainSpan: 0.05,
-				terrainDirty: true,
-				ink: "#000",
-				accent: "#f00",
-				blobs: Array.from({ length: BLOBS + 1 }, () => ({
-					cx: 32,
-					cy: 32,
-					ampNow: 1,
-					invR2: 0.01,
-				})),
-				blobsNext: Array.from({ length: BLOBS }, () => ({
-					cx: 36,
-					cy: 32,
-					ampNow: 1,
-					invR2: 0.01,
-				})),
-				starts: [{ x: 8, y: 8 }],
-				racers: Array.from({ length: racers }, racer),
-				activeCount: racers,
-				selected: 0,
-				ripples: [{ x: 32, y: 32, k: 0.5 }],
-			});
-			return renderer.ok() ? { ok: true } : { ok: false, why: "gl error after probe render" };
-		} finally {
-			renderer.dispose();
-		}
-	} catch (e) {
-		return { ok: false, why: e };
-	}
+	if (!renderer.ok()) throw new Error("gl error after probe render");
 }
 
 /**
@@ -1041,15 +1027,18 @@ export function createHeroGlRenderer(canvas: HTMLCanvasElement, cfg: GlConfig): 
 	// 这张画布上刚退役的渲染器接得回来就接着用，不必再探测一遍
 	const prev = revive(canvas);
 	if (prev) return prev;
-	const check = probe(cfg);
-	if (!check.ok) {
-		console.warn("[hero] WebGL 用不了，退回 Canvas 2D：", check.why);
-		return null;
-	}
+	let gl: WebGL2RenderingContext | null = null;
+	let renderer: HeroGl | undefined;
 	try {
-		return new HeroGl(canvas, cfg, true);
+		gl = canvas.getContext("webgl2", ATTRIBUTES);
+		if (!gl) return null;
+		renderer = new HeroGl(gl, cfg);
+		checkRenderer(renderer, cfg);
+		return renderer;
 	} catch (e) {
-		console.error("[hero] WebGL 初始化失败", e);
+		renderer?.dispose();
+		gl?.getExtension("WEBGL_lose_context")?.loseContext();
+		console.warn("[hero] WebGL 用不了，退回 Canvas 2D：", e);
 		return null;
 	}
 }

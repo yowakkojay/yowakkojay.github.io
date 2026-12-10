@@ -198,7 +198,7 @@ function countSaddles(grid: ContourGrid, levels: readonly number[]) {
 
 // 逐条等高线比对分桶追踪与朴素扫描的落点序列；返回线段总数
 function assertSameContours(grid: ScannedGrid, levels: readonly number[], bounds?: ContourBounds) {
-	const buckets = createContourBuckets(levels.length, grid.nx * grid.ny);
+	const buckets = createContourBuckets(levels.length, grid.nx);
 	bucketContourCells(grid, levels, buckets);
 	return assertTracing(grid, levels, bounds, (k) => bucketCells(buckets, k));
 }
@@ -301,6 +301,21 @@ test("鞍点格的两种连通方式都与朴素写法相同", () => {
 	];
 	for (const [field, L] of cases) {
 		assert.equal(assertSameContours(makeGrid(field, 2, 2, 7), [L]), 2, `[${field}] @ ${L}`);
+	}
+});
+
+test("同一组桶经历扩容、空场和再次写入，仍只描当前帧的线段", () => {
+	const nx = 64;
+	const ny = 48;
+	const levels = [-0.5, 0, 0.5];
+	const buckets = createContourBuckets(levels.length, nx);
+	const noise = prng(20261210);
+	const dense = Float32Array.from({ length: nx * ny }, () => noise() * 2 - 1);
+	const empty = new Float32Array(dense.length);
+	for (const field of [dense, empty, bumpField(nx, ny, 5, noise), dense]) {
+		const grid = makeGrid(field, nx, ny, 5);
+		bucketContourCells(grid, levels, buckets);
+		assertTracing(grid, levels, undefined, (k) => bucketCells(buckets, k));
 	}
 });
 

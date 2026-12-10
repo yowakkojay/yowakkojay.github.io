@@ -32,7 +32,7 @@ const readingTime = `约 ${remarkPluginFrontmatter.readingTimeMinutes as number}
 	}}
 >
 	<article class="grow break-words" data-pagefind-body>
-		<div id="reading-progress" class="bg-accent fixed start-0 top-0 z-50 h-0.5" style="width: 0%"></div>
+		<div id="reading-progress" class="bg-accent pointer-events-none fixed start-0 top-0 z-50 h-0.5 w-full"></div>
 		<div id="blog-hero" class="mb-12"><Masthead content={post} readingTime={readingTime} /></div>
 		<div class="flex flex-col gap-10 lg:flex-row lg:items-start lg:justify-between">
 			{!!headings.length && <TOC headings={headings} />}
@@ -114,6 +114,23 @@ const readingTime = `约 ${remarkPluginFrontmatter.readingTimeMinutes as number}
 </BaseLayout>
 
 <style>
+	#reading-progress {
+		transform-origin: left;
+		transform: scaleX(0);
+	}
+	@supports (animation-timeline: scroll(root block)) {
+		#reading-progress {
+			animation-name: reading-progress;
+			animation-timing-function: linear;
+			animation-fill-mode: both;
+			animation-timeline: scroll(root block);
+		}
+		@keyframes reading-progress {
+			from { transform: scaleX(0); }
+			to { transform: scaleX(1); }
+		}
+	}
+
 	#lightbox[open] {
 		display: flex;
 		overflow: hidden;
@@ -169,15 +186,17 @@ const readingTime = `约 ${remarkPluginFrontmatter.readingTimeMinutes as number}
 		headerObserver = new IntersectionObserver(callback);
 		headerObserver.observe(targetHeader);
 
-		// 顶部阅读进度条
-		function updateProgress() {
-			const root = document.documentElement;
-			const max = root.scrollHeight - root.clientHeight;
-			progressBar.style.width = `${max > 0 ? (root.scrollTop / max) * 100 : 0}%`;
+		// 支持滚动时间轴时由浏览器同步进度；其余浏览器用同一个缩放变换。
+		if (!CSS.supports("animation-timeline", "scroll(root block)")) {
+			onScroll = () => {
+				const root = document.documentElement;
+				const max = root.scrollHeight - root.clientHeight;
+				const progress = max > 0 ? Math.max(0, Math.min(1, root.scrollTop / max)) : 0;
+				progressBar.style.transform = `scaleX(${progress})`;
+			};
+			document.addEventListener("scroll", onScroll, { passive: true });
+			onScroll();
 		}
-		onScroll = updateProgress;
-		document.addEventListener("scroll", onScroll, { passive: true });
-		updateProgress();
 
 		// 图片灯箱：点击正文图片放大，点击图片外 / X / ESC 关闭；
 		// 打开后支持滚轮缩放（以光标为中心）、拖拽平移、双击切换放大/复位，移动端支持双指捏合
