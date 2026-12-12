@@ -8,21 +8,29 @@
 	   把变量逐帧插值为 <html> inline style，画布每帧读此代理的计算色（rgb），与整页同拍变色 */}
 	<span id="hero-theme-proxy"></span>
 </div>
-<p id="hero-legend" class="pointer-events-none absolute inset-s-0 bottom-1 text-xs text-muted" hidden>
-	<span class="inline-flex items-center gap-4">
-		<span class="inline-flex items-center gap-1.5">
+<p id="hero-legend" class="pointer-events-none absolute inset-s-0 bottom-0 text-xs text-muted" hidden>
+	<span class="flex items-center gap-3">
+		<button type="button" aria-controls="appearance-settings-panel" class="pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 py-2 hover:text-accent">
 			<span aria-hidden="true" class="size-1.5 rounded-full bg-accent"></span>
-			<span class="sr-only">当前优化器：</span>
+			<span class="sr-only">当前优化器</span>
 			<span class="font-mono" data-hero-optimizer-name></span>
-		</span>
-		<span class="inline-flex items-center gap-1.5">
+			<span class="underline underline-offset-4">换一个</span>
+		</button>
+		<span class="hidden items-center gap-1.5 sm:inline-flex">
 			<span aria-hidden="true" class="h-px w-3 bg-current"></span>
 			其他优化器
 		</span>
+		<span class="hint motion-reduce:hidden">点空白处换起点</span>
 	</span>
 </p>
 
 <style>
+	@media (width < 40rem) {
+		.hint { position: absolute; bottom: 2.125rem; width: max-content; }
+	}
+	@media (width < 23rem) {
+		.hint { bottom: 0.5rem; left: 8.75rem; }
+	}
 	.hero-canvas-wrap {
 		position: absolute;
 		inset: 0;
@@ -391,6 +399,13 @@
 		);
 		const legend = document.getElementById("hero-legend");
 		const legendName = legend?.querySelector("[data-hero-optimizer-name]");
+		const switcher = legend?.querySelector("button");
+		const openPicker = () => {
+			const button = header?.querySelector<HTMLButtonElement>(".appearance-settings-button");
+			if (button?.getAttribute("aria-expanded") === "false") button.click();
+			header?.querySelector<HTMLInputElement>("#hero-optimizer input:checked")?.focus({ preventScroll: true });
+		};
+		switcher?.addEventListener("click", openPicker);
 		if (legend && legendName) {
 			legendName.textContent = HERO_OPTIMIZERS[selected]!.name;
 			legend.hidden = false;
@@ -1041,6 +1056,7 @@
 
 		cleanup = () => {
 			stop();
+			switcher?.removeEventListener("click", openPicker);
 			gl?.dispose();
 			window.clearTimeout(themeTimer);
 			io.disconnect();

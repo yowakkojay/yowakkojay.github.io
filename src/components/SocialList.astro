@@ -8,6 +8,7 @@ import { Icon } from "astro-icon/components";
 */
 const socialLinks: {
 	friendlyName: string;
+	description?: string;
 	isWebmention?: boolean;
 	link: string;
 	/** astro-icon 图标名，如 "mdi:github"；为 paddlepaddle 时使用内联 SVG */
@@ -17,11 +18,13 @@ const socialLinks: {
 }[] = [
 	{
 		friendlyName: "GitHub · yowakkojay",
+		description: "博客源码和近期项目",
 		link: "https://github.com/yowakkojay",
 		name: "mdi:github",
 	},
 	{
 		friendlyName: "GitHub · sixteeeenTang",
+		description: "本科时的比赛代码和复盘",
 		link: "https://github.com/sixteeeenTang",
 		name: "mdi:github",
 	},
@@ -43,7 +46,7 @@ const socialLinks: {
 
 <ul class="mt-4 grid gap-x-6 gap-y-2 sm:grid-cols-2 md:mt-0">
 		{
-			socialLinks.map(({ friendlyName, isWebmention, link, name, colorClass }) => (
+			socialLinks.map(({ friendlyName, description, isWebmention, link, name, colorClass }) => (
 				<li class="flex">
 					<a
 						class:list={[
@@ -68,7 +71,10 @@ const socialLinks: {
 						) : (
 							<Icon aria-hidden="true" class:list={["size-6", colorClass]} focusable="false" name={name} />
 						)}
-						<span>{link.startsWith("mailto:") ? link.slice(7) : friendlyName}</span>
+						<span class="min-w-0 wrap-anywhere">
+							{link.startsWith("mailto:") ? link.slice(7) : friendlyName}
+							{description && <span class="text-muted mt-0.5 block text-[0.8125rem]">{description}</span>}
+						</span>
 					</a>
 				</li>
 			))

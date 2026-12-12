@@ -24,6 +24,7 @@ const meta = {
 	description: note.data.description || `关于「${note.data.title}」的短笔记`,
 	articleDate: note.data.publishDate.toISOString(),
 	title: note.data.title,
+	ogImage: `/og-image/notes/${note.id}.png`,
 };
 ---
 

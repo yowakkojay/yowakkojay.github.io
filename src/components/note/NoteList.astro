@@ -2,6 +2,7 @@
 import { Image } from "astro:assets";
 import { type CollectionEntry, render } from "astro:content";
 import { siteConfig } from "@/site.config";
+import { openingAddendumMonth } from "@/utils/addendum";
 import { noteSections } from "@/utils/journal";
 
 interface Props {
@@ -28,6 +29,7 @@ const dateFormat = new Intl.DateTimeFormat(siteConfig.date.locale, {
 				dateFormat.formatToParts(publishDate).map(({ type, value }) => [type, value]),
 			);
 			const headingId = `note-${note.id}`;
+			const addendumMonth = openingAddendumMonth(note.body);
 			return (
 				<li>
 					<article>
@@ -43,6 +45,7 @@ const dateFormat = new Intl.DateTimeFormat(siteConfig.date.locale, {
 									<span aria-hidden="true" class="day text-accent" set:text={day} />
 								</time>
 								<span class="kind">{noteSections[kind].label}</span>
+								{addendumMonth && <span class="addendum-date"><time datetime={addendumMonth}>{addendumMonth.replace("-", ".")}</time> 补记</span>}
 							</div>
 							<div class="min-w-0">
 								<Heading id={headingId} class="note-title text-accent-2">
@@ -102,7 +105,13 @@ const dateFormat = new Intl.DateTimeFormat(siteConfig.date.locale, {
 		align-items: baseline;
 		font-variant-numeric: tabular-nums;
 	}
+	.addendum-date {
+		font-size: 0.6875rem;
+		white-space: nowrap;
+	}
+	.addendum-date time { display: inline; }
 	.entry-meta {
+		flex-wrap: wrap;
 		gap: 0.75rem;
 	}
 	@media (width < 40rem) {

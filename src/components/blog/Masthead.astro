@@ -22,7 +22,7 @@ const category = post?.category;
 		<Image alt={post.coverImage.alt} layout="constrained" width={748} height={420} priority src={post.coverImage.src} />
 	</div>
 )}
-<div class="paper-row">
+<div class="paper-row" data-pagefind-ignore>
 	{content.collection === "note" ? (
 		<NoteLinks kind={content.data.kind} />
 	) : (
@@ -36,7 +36,7 @@ const category = post?.category;
 <h1 class="story-title mt-3 mb-3">
 	{data.draft && <span class="text-accent">草稿 · </span>}{data.title}
 </h1>
-<div class="paper-row justify-start">
+<div class="paper-row justify-start" data-pagefind-ignore>
 	<span>{readingTime}</span>
 	{chapters > 0 && <span>·　{chapters} 个章节</span>}
 	{post?.updatedDate && <time datetime={post.updatedDate.toISOString()}>·　更新于 {notebookDate(post.updatedDate)}</time>}

@@ -67,6 +67,7 @@ pinned: false
 | `pinned`      | 可选 | —      | 首页和文章列表最多展示 3 篇置顶        |
 | `ogImage`     | 可选 | —      | 自定义分享图 URL；默认自动生成         |
 | `coverImage`  | 可选 | —      | `{ src: 本地图片路径, alt: 图片说明 }` |
+| `previewImage` | — | 可选 | 用于手记列表和短笔记分享图，包含 `src`、`alt` 和可选的 `caption` |
 
 时间统一以北京时间展示。仅日期的值按 UTC 零点解释；需要预约到具体时间时，使用 `+08:00` 的完整时间。
 
@@ -93,7 +94,13 @@ pinned: false
 
 在手记 frontmatter 中设置 `kind: short` 或 `kind: essay` 即可切换类型，原文件名和地址都能保留。省略 `kind` 时默认归为短笔记。自定义标签介绍可写在 `src/content/tag/<标签>.md`。
 
-日后补写的感想可以放在文章或手记开头，用 `:::addendum` 标出补写时间。区块里可以分段、插入链接，结束后空一行再写正文。
+日后补写的感想可以放在文章或手记开头，用 `:::addendum` 标出补写时间。区块里可以分段、插入链接，结束后空一行再写正文。手记列表会从正文开头 `:::addendum[YYYY 年 M 月补写]` 的标题提取年月，显示为 `YYYY.MM 补记`，原始发布日期和排序保持不变。
+
+短笔记可以在 `previewImage.src` 填相对于笔记文件的本地路径，例如 `../../assets/notes/paddle-dog-lab.jpg`。构建时会把这张图和标题、日期排成 1200 × 630 的分享图，生成在 `/og-image/notes/<slug>.png`。没有预览图时使用文字封面。
+
+首页的「第一次来？」在 `src/pages/index.astro` 的 `firstReads` 中维护，关于页的项目时间线在 `src/pages/about.astro` 的 `timeline` 中维护。两边都只展示已发布的内容。时间线里的 `date` 填实际参加比赛的年月。
+
+实验室在 `/lab/`。梯度下降插图和交互实验共用 `src/utils/descentDiagram.ts` 和 `src/utils/normalization.ts`，修改数值后可用 `npm test` 核对计算。
 
 ```md
 :::addendum[2026 年 12 月补写]

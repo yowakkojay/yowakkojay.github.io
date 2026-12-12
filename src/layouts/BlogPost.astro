@@ -128,56 +128,71 @@ const readingTime = `约 ${remarkPluginFrontmatter.readingTimeMinutes as number}
 <script>
 	import { bindReadingPosition } from "@/utils/reading";
 
-	let leave: (() => void) | undefined;
+	let cleanup: (() => void) | undefined;
 	document.addEventListener("astro:before-swap", () => {
-		leave?.();
-		leave = undefined;
+		cleanup?.();
+		cleanup = undefined;
 	});
-	// ClientRouter 下模块脚本只执行一次，因此初始化逻辑改为响应 astro:page-load，
-	// 每次进入文章页重新绑定；并在重新绑定前清理上一页的 document 级监听器，避免累积。
-	let headerObserver: IntersectionObserver | null = null;
-	let onScroll: (() => void) | null = null;
-
 	document.addEventListener("astro:page-load", () => {
-		// 清理上一篇文章页注册的 document 级监听器与观察器
-		headerObserver?.disconnect();
-		if (onScroll) document.removeEventListener("scroll", onScroll);
-		headerObserver = null;
-		onScroll = null;
-
-		const scrollBtn = document.getElementById("to-top-btn") as HTMLButtonElement;
-		const targetHeader = document.getElementById("blog-hero") as HTMLDivElement;
-		const progressBar = document.getElementById("reading-progress") as HTMLDivElement;
+		cleanup?.();
+		cleanup = undefined;
+		const scrollBtn = document.getElementById("to-top-btn") as HTMLButtonElement | null;
+		const targetHeader = document.getElementById("blog-hero");
+		const progressBar = document.getElementById("reading-progress");
 		if (!scrollBtn || !targetHeader || !progressBar) return;
 
-		leave = bindReadingPosition();
-		function callback(entries: IntersectionObserverEntry[]) {
-			entries.forEach((entry) => {
-				// only show the scroll to top button when the heading is out of view
-				scrollBtn.dataset.show = (!entry.isIntersecting).toString();
-			});
-		}
-
+		const leave = bindReadingPosition();
+		const controller = new AbortController();
+		const { signal } = controller;
+		const mobile = window.matchMedia("(width < 48rem), (hover: none) and (pointer: coarse) and (height < 30rem)");
+		const nativeProgress = CSS.supports("animation-timeline", "scroll(root block)");
+		let headerVisible = true;
+		let readingDown = false;
+		let directionAnchor = window.scrollY;
+		const updateButton = () => {
+			const focused = scrollBtn.matches(":focus-visible");
+			const show = focused || (!headerVisible && (!mobile.matches || !readingDown));
+			scrollBtn.dataset.show = String(show);
+			// 下滑时保留键盘入口，聚焦即显示；页首则跳过无用的回顶按钮。
+			scrollBtn.tabIndex = headerVisible && !focused ? -1 : 0;
+		};
+		const observer = new IntersectionObserver(([entry]) => {
+			if (!entry) return;
+			headerVisible = entry.isIntersecting;
+			updateButton();
+		});
+		observer.observe(targetHeader);
+		const onScroll = () => {
+			const y = Math.max(0, window.scrollY);
+			if (Math.abs(y - directionAnchor) >= 8) {
+				readingDown = y > directionAnchor;
+				directionAnchor = y;
+				updateButton();
+			}
+			if (!nativeProgress) {
+				const root = document.documentElement;
+				const max = root.scrollHeight - root.clientHeight;
+				progressBar.style.transform = `scaleX(${max > 0 ? Math.max(0, Math.min(1, y / max)) : 0})`;
+			}
+		};
+		document.addEventListener("scroll", onScroll, { passive: true, signal });
+		mobile.addEventListener("change", updateButton, { signal });
+		scrollBtn.addEventListener("focus", updateButton, { signal });
+		scrollBtn.addEventListener("blur", updateButton, { signal });
 		scrollBtn.addEventListener("click", () => {
+			targetHeader.tabIndex = -1;
+			targetHeader.focus({ preventScroll: true });
 			document.documentElement.scrollTo({
 				behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
 				top: 0,
 			});
-		});
-
-		headerObserver = new IntersectionObserver(callback);
-		headerObserver.observe(targetHeader);
-
-		// 支持滚动时间轴时由浏览器同步进度；其余浏览器用同一个缩放变换。
-		if (!CSS.supports("animation-timeline", "scroll(root block)")) {
-			onScroll = () => {
-				const root = document.documentElement;
-				const max = root.scrollHeight - root.clientHeight;
-				const progress = max > 0 ? Math.max(0, Math.min(1, root.scrollTop / max)) : 0;
-				progressBar.style.transform = `scaleX(${progress})`;
-			};
-			document.addEventListener("scroll", onScroll, { passive: true });
-			onScroll();
-		}
+		}, { signal });
+		updateButton();
+		onScroll();
+		cleanup = () => {
+			leave?.();
+			controller.abort();
+			observer.disconnect();
+		};
 	});
 </script>

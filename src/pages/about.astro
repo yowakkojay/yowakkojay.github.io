@@ -8,96 +8,141 @@ import { collectionDateSort, notebookDate } from "@/utils/date";
 
 const posts = (await getAllPosts()).sort(collectionDateSort);
 const notes = await getAllNotes();
-const work = [
+const timeline = [
 	{
 		id: "2023-07-30-merge-sort-lesson",
-		date: "2023.07",
+		date: "2023-07",
 		title: "归并排序微课 · 中国大学生计算机设计大赛",
 		summary: "第一次当队长，和队友做了节 8 分 37 秒的动画微课。拿了省二等奖，进了国赛。",
 	},
 	{
 		id: "2023-08-06-paddle-dog",
-		date: "2023.08",
+		date: "2023-08",
 		title: "飞桨小汪 · 中国软件杯",
-		summary: "线上打榜排第 26 名，线下让机器狗自己巡线、过台阶、绕障碍，拿了全国三等奖。",
+		summary: "线上打榜排第 26 名。线下我写了巡线和避障的程序，小汪跑了 97 分，拿了全国三等奖。",
 	},
 	{
 		id: "2023-10-15-robocup-jinjiang",
-		date: "2023.10",
+		date: "2023-10",
 		title: "FIRA 仿真足球 · 中国机器人大赛暨 RoboCup 机器人世界杯中国赛",
 		summary:
 			"和队友去福建晋江打仿真足球赛，5 对 5 拿了全国二等奖，11 对 11 拿了全国一等奖（亚军）。",
 	},
 	{
 		id: "2024-08-22-smart-car",
-		date: "2024.08",
+		date: "2024-08",
 		title: "百度智慧交通组 · 全国大学生智能汽车竞赛",
 		summary: "我参加了线上练习赛和省赛，教小车认手写字。后来我们队 WustClimber 拿了全国二等奖。",
 	},
 	{
 		id: "2026-12-12-kaggle-arc-agi-3",
-		date: "2026.09",
+		date: "2026-09",
 		title: "ARC Prize 2026 · Kaggle 铜牌",
-		summary: "和队友一起做了一个自己摸索游戏规则的智能体。私榜第 264 名，共 4,923 支队伍。",
+		summary: "我给智能体做了个小本子，记下它试过的操作。我们在 4,923 支队伍里排第 264。",
 	},
 	{
 		id: "2026-12-10-qoder-yinxiang-workshop",
-		date: "2026.11",
+		date: "2026-11",
 		title: "印像工坊 · Qoder 高校创造力大赛",
 		summary: "和两位队友用 Qoder 做了一个从照片生成 3D 打印立牌的小工具，还拿到了分享传播奖。",
 	},
 ]
 	.filter((item) => notes.some((note) => note.id === item.id))
-	.reverse();
+	.sort((a, b) => b.date.localeCompare(a.date));
+const years = [...new Set(timeline.map((item) => item.date.slice(0, 4)))];
+const essay = notes.find((note) => note.id === "2026-12-12-rereading-competition-notes");
 ---
 
 <PageLayout meta={{ title: "关于", description: "郁二杰的研究兴趣、实践项目与联系方式。" }}>
-	<PageHeading title="关于我" />
-	<p class="page-lead">我是郁二杰，网上常用 Yowakko Jay 这个名字。我关注大模型后训练、归一化和多智能体工作流。遇到想不明白的地方，我喜欢从公式推一遍，再写代码看看会发生什么。</p>
-	{posts.length > 0 && (
-		<section class="paper-rule">
-			<h2>最近在写</h2>
-			<ul>{posts.slice(0, 2).map(post => (
-				<li>
-					<a href={`/posts/${post.id}/`}>
-						<time class="label" datetime={post.data.publishDate.toISOString()}>{notebookDate(post.data.publishDate)}</time>
-						<span class="entry-title">{post.data.title}</span>
-					</a>
-				</li>
-			))}</ul>
+	<div data-pagefind-body>
+		<PageHeading title="关于我" />
+		<p class="page-lead">我是郁二杰，网上常用 Yowakko Jay 这个名字。我做大模型后训练，也研究智能体。碰到想不明白的地方，我喜欢先把公式推一遍，再写几行代码试试。</p>
+		{essay && (
+			<p class="intro-link">
+				<a href={`/notes/${essay.id}/`}>{essay.data.title} <span aria-hidden="true">↗</span></a>
+			</p>
+		)}
+		{posts.length > 0 && (
+			<section class="paper-rule recent" data-pagefind-ignore>
+				<h2>最近在写</h2>
+				<ul>{posts.slice(0, 2).map(post => (
+					<li>
+						<a href={`/posts/${post.id}/`}>
+							<time datetime={post.data.publishDate.toISOString()}>{notebookDate(post.data.publishDate)}</time>
+							<span class="entry-title">{post.data.title}</span>
+						</a>
+					</li>
+				))}</ul>
+			</section>
+		)}
+		{years.length > 0 && (
+			<section id="projects" class="paper-rule projects">
+				<h2>项目与比赛</h2>
+				{years.map(year => (
+					<div class="year">
+						<h3>{year}</h3>
+						<ul role="list">
+							{timeline.filter(item => item.date.startsWith(year)).map(item => (
+								<li>
+									<a href={`/notes/${item.id}/`}>
+										<time datetime={item.date}>{item.date.slice(5)} 月</time>
+										<div>
+											<h4 class="entry-title">{item.title} <span aria-hidden="true">↗</span></h4>
+											<p>{item.summary}</p>
+										</div>
+									</a>
+								</li>
+							))}
+						</ul>
+					</div>
+				))}
+			</section>
+		)}
+		<section class="paper-rule contacts" id="contact">
+			<h2>联系方式</h2>
+			<SocialList />
 		</section>
-	)}
-	{work.length > 0 && (
-		<section class="paper-rule">
-			<h2>项目与比赛</h2>
-			<ul>{work.map(item => (
-				<li>
-					<a href={`/notes/${item.id}/`}>
-						<span class="label">{item.date}</span>
-						<div>
-							<h3 class="entry-title">{item.title} <span aria-hidden="true" class="text-accent text-sm">↗</span></h3>
-							<p class="text-muted mt-2 text-[0.9375rem] leading-7">{item.summary}</p>
-						</div>
-					</a>
-				</li>
-			))}</ul>
-		</section>
-	)}
-	<section class="paper-rule">
-		<h2>联系方式</h2>
-		<SocialList />
-	</section>
+	</div>
 </PageLayout>
 
 <style>
 	section { margin-top: 2.5rem; padding-top: 1.5rem; }
 	h2 { font: 700 1.5rem/1.4 var(--font-notebook); color: var(--color-accent-2); }
-	li { margin-top: 1.5rem; }
-	a { display: grid; gap: 0.4rem; align-items: baseline; }
-	.label { font: 0.8125rem/1.6 var(--font-mono); color: var(--color-muted); }
-	@media (width >= 48rem) {
-		section { display: grid; grid-template-columns: 22% 1fr; }
-		li:first-child { margin-top: 0; }
-		a { grid-template-columns: 6.5rem 1fr; }
+	.intro-link { margin-top: 0.875rem; font-size: 0.9375rem; }
+	.intro-link a { text-decoration: underline; text-underline-offset: 0.3rem; text-decoration-color: var(--paper-line); }
+	.intro-link a:hover, a span[aria-hidden] { color: var(--color-accent); }
+	.recent li { margin-top: 1.25rem; }
+	.recent a, .year a { display: grid; gap: 0.4rem; align-items: baseline; }
+	time { font: 0.8125rem/1.6 var(--font-mono); color: var(--color-muted); }
+	.year { margin-top: 1.75rem; }
+	.year + .year { margin-top: 0.75rem; }
+	.year h3 { font: 400 1.875rem/1.15 var(--font-notebook); font-variant-numeric: lining-nums; }
+	.year ul { margin-left: 0.35rem; padding-left: 1.4rem; border-left: 1px solid var(--paper-line); }
+	.year li { position: relative; padding-bottom: 1.75rem; }
+	.year li::before {
+		content: "";
+		position: absolute;
+		left: -1.4rem;
+		top: 0.82rem;
+		transform: translate(-55%, -50%);
+		width: 0.5rem;
+		height: 0.5rem;
+		border-radius: 50%;
+		background: var(--color-accent);
+		outline: 0.275rem solid var(--color-global-bg);
+	}
+	.year li:last-child { padding-bottom: 1rem; }
+	.year p { max-width: 42em; margin-top: 0.375rem; color: var(--color-muted); font-size: 0.9375rem; line-height: 1.8; }
+	.year h4 { text-wrap: balance; }
+	h4 span { font: 400 0.875rem var(--font-sans); }
+	@media (width < 40rem) {
+		.year ul { margin-top: 1rem; }
+		.year li::before { top: 0.625rem; }
+	}
+	@media (width >= 40rem) {
+		.year, .recent, .contacts { display: grid; grid-template-columns: 20% minmax(0, 1fr); }
+		.year a { grid-template-columns: 4rem minmax(0, 1fr); }
+		.recent a { grid-template-columns: 5.75rem minmax(0, 1fr); }
+		.recent li:first-child { margin-top: 0; }
 	}
 </style>

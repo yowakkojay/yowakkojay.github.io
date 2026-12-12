@@ -38,9 +38,11 @@ def reward_func(completions, ground_truth, **kwargs):
 
 [<img src="/images/wandb-badge.svg" alt="Visualize in Weights & Biases" width="150" height="24"/>](https://wandb.ai/yowakkojay-ustc/qwen2.5-grpo-gsm8k/runs/mx4rygxh) 
 
-![reward](/images/2026-01-25-grpo-qwen-gsm8k/0.5b-reward-2.webp)
+![0.5B 初始训练的 reward 随步数波动，大部分在 0.5 至 0.75 之间](/images/2026-01-25-grpo-qwen-gsm8k/0.5b-reward-2.webp)
 
-![loss](/images/2026-01-25-grpo-qwen-gsm8k/0.5b-loss-2.webp)
+![0.5B 初始训练的 loss 持续波动，没有长时间固定在零](/images/2026-01-25-grpo-qwen-gsm8k/0.5b-loss-2.webp)
+
+*这次 reward 主要在 0.6 左右波动，loss 也一直有起伏。图中的横轴都是训练步数。*
 
 这个是在单卡A800跑的，直接用的python提交到slurm上运行的。
 
@@ -129,9 +131,11 @@ def reward_func(completions, ground_truth, **kwargs):
 
 [<img src="/images/wandb-badge.svg" alt="Visualize in Weights & Biases" width="150" height="24"/>](https://wandb.ai/yowakkojay-ustc/qwen2.5-grpo-4gpu/runs/a47u0ih9) 
 
-![reward](/images/2026-01-25-grpo-qwen-gsm8k/0.5b-reward-1.webp)
+![0.5B 使用 0.1 格式奖励后，reward 在约 200 步后固定在 0.1](/images/2026-01-25-grpo-qwen-gsm8k/0.5b-reward-1.webp)
 
-![loss](/images/2026-01-25-grpo-qwen-gsm8k/0.5b-loss-1.webp)
+![0.5B 分层奖励训练的 loss 在早期波动后长期为零](/images/2026-01-25-grpo-qwen-gsm8k/0.5b-loss-1.webp)
+
+*两张图放在一起看，reward 停在 0.1 的同时，loss 也变成了一条零线。*
 
 reward会收敛到0.1，Loss变为0，陷入到了一种叫做奖励陷阱（Reward Trap）的问题中。在GRPO中由于是依赖组内的相对优势，公式可以看作是$A = \frac{R - mean(R)}{std(R)}$。由于0.5b的模型学习能力有限，gsm8k对他来说应该是太难了，但是学习输出boxed的格式对他来说比较容易，所以组内可以就都摆烂了，感觉像是大家都学不会而且既然都有0.1了就别卷了，大家都来躺平。
 
@@ -169,9 +173,11 @@ def reward_func(completions, ground_truth, **kwargs):
 
 [<img src="/images/wandb-badge.svg" alt="Visualize in Weights & Biases" width="150" height="24"/>](https://wandb.ai/yowakkojay-ustc/qwen2.5-grpo-4gpu/runs/lb05cxuf) 
 
-![reward](/images/2026-01-25-grpo-qwen-gsm8k/0.5b-reward-3.webp)
+![0.5B 将格式奖励降至 0.01 后，reward 在约 150 步后降至 0.01 附近](/images/2026-01-25-grpo-qwen-gsm8k/0.5b-reward-3.webp)
 
-![loss](/images/2026-01-25-grpo-qwen-gsm8k/0.5b-loss-3.webp)
+![0.5B 降低格式奖励后的 loss 逐渐贴近零，后段保持为零](/images/2026-01-25-grpo-qwen-gsm8k/0.5b-loss-3.webp)
+
+*把格式奖励降到 0.01 后，约 150 步又出现了相似的平台。*
 
 果然跟我想的差不多，果然不出所料的也陷入到了reward trap里，这次是收敛到0.01了，或许是模型太小了所以表达能力有限？
 
@@ -183,9 +189,11 @@ def reward_func(completions, ground_truth, **kwargs):
 
 [<img src="/images/wandb-badge.svg" alt="Visualize in Weights & Biases" width="150" height="24"/>](https://wandb.ai/yowakkojay-ustc/qwen2.5-grpo-4gpu/runs/2lfubxpb) 
 
-![reward](/images/2026-01-25-grpo-qwen-gsm8k/3b-reward-1.webp)
+![3B 训练的 reward 大部分在 0.8 至 1.0 之间波动](/images/2026-01-25-grpo-qwen-gsm8k/3b-reward-1.webp)
 
-![loss](/images/2026-01-25-grpo-qwen-gsm8k/3b-loss-1.webp)
+![3B 训练的 loss 前期波动较大，约 350 步后在零附近小幅波动](/images/2026-01-25-grpo-qwen-gsm8k/3b-loss-1.webp)
+
+*换成 3B 后，reward 没有停在格式奖励上，loss 后半程仍有小幅波动。*
 
 果然确实是模型规模的问题，换到3b模型就没有出现reward trap的情况了，看来还是大点的模型更好用。早知如此应该先从当前设备显存能支持的模型中较小但不能最小的模型开始实验验证了（下次记住了）。
 
@@ -240,9 +248,11 @@ config = GRPOConfig(
 
 [<img src="/images/wandb-badge.svg" alt="Visualize in Weights & Biases" width="150" height="24"/>](https://wandb.ai/yowakkojay-ustc/qwen2.5-grpo-2gpu-7b/runs/kmgxeqc5)
 
-![reward](/images/2026-01-25-grpo-qwen-gsm8k/7b-reward-1.webp)
+![7B 首轮训练的 reward 大部分在 0.8 至 1.0 之间，间有明显下探](/images/2026-01-25-grpo-qwen-gsm8k/7b-reward-1.webp)
 
-![loss](/images/2026-01-25-grpo-qwen-gsm8k/7b-loss-1.webp)
+![7B 首轮训练的 loss 早期出现尖峰，随后几乎一直为零](/images/2026-01-25-grpo-qwen-gsm8k/7b-loss-1.webp)
+
+*这次最让我在意的是，reward 还在明显波动，loss 却已经长时间贴着零线。*
 
 ### 6) 7B：loss 归零的异常现象
 
@@ -256,11 +266,13 @@ config = GRPOConfig(
 
 在分析了一下训练时wandb缓存的日志，发现了不少问题。
 
-![](/images/2026-01-25-grpo-qwen-gsm8k/7b-clipped-ratio.webp)
+![7B 首轮训练的生成截断比例很快升至 1，后期持续保持](/images/2026-01-25-grpo-qwen-gsm8k/7b-clipped-ratio.webp)
 
-![](/images/2026-01-25-grpo-qwen-gsm8k/7b-completions-mean_length.webp)
+![7B 首轮训练的平均生成长度很快达到 512 token 上限](/images/2026-01-25-grpo-qwen-gsm8k/7b-completions-mean_length.webp)
 
-![](/images/2026-01-25-grpo-qwen-gsm8k/7b-mean_terminated_length.webp)
+![7B 首轮训练的正常结束样本平均长度在早期有尖峰，约 500 步后记录为零](/images/2026-01-25-grpo-qwen-gsm8k/7b-mean_terminated_length.webp)
+
+*这三张图里，截断比例接近 1、平均长度顶到 512，正常结束样本的长度记录后期则一直为零。*
 
 先来回看一下GRPO的公式吧：
 
@@ -430,15 +442,17 @@ def reward_func(completions, ground_truth, **kwargs):
 
 [<img src="/images/wandb-badge.svg" alt="Visualize in Weights & Biases" width="150" height="24"/>](https://wandb.ai/yowakkojay-ustc/qwen2.5-grpo-2gpu-7b/runs/my853ipb)
 
-![reward](/images/2026-01-25-grpo-qwen-gsm8k/7b-reward-2.webp)
+![7B 加入正确结束奖励后，reward 中段回落、后段回升，仍持续波动](/images/2026-01-25-grpo-qwen-gsm8k/7b-reward-2.webp)
 
-![loss](/images/2026-01-25-grpo-qwen-gsm8k/7b-loss-2.webp)
+![7B 加入正确结束奖励后，loss 持续在零附近波动，早期有较大尖峰](/images/2026-01-25-grpo-qwen-gsm8k/7b-loss-2.webp)
 
-![](/images/2026-01-25-grpo-qwen-gsm8k/7b-clipped_ratio.webp)
+![7B 加入正确结束奖励后，生成截断比例大多接近零，偶有尖峰](/images/2026-01-25-grpo-qwen-gsm8k/7b-clipped_ratio.webp)
 
-![](/images/2026-01-25-grpo-qwen-gsm8k/7b-mean_length.webp)
+![7B 加入正确结束奖励后，平均生成长度大多在 150 至 300 token 之间波动](/images/2026-01-25-grpo-qwen-gsm8k/7b-mean_length.webp)
 
-![](/images/2026-01-25-grpo-qwen-gsm8k/7b-mean_terminated_length-2.webp)
+![7B 加入正确结束奖励后，正常结束样本平均长度与整体平均长度走势接近](/images/2026-01-25-grpo-qwen-gsm8k/7b-mean_terminated_length-2.webp)
+
+*加入结束奖励后，截断比例大多回到零附近，平均长度也不再顶着 512。loss 恢复了波动，准确率还要看下面的测试结果。*
 
 ```log frame="terminal"
 正在验证模型: Initial_Model-7B (Batch Size: 32)...
@@ -460,11 +474,13 @@ def reward_func(completions, ground_truth, **kwargs):
 
 [<img src="/images/wandb-badge.svg" alt="Visualize in Weights & Biases" width="150" height="24"/>](https://wandb.ai/yowakkojay-ustc/qwen2.5-grpo-4gpu-7b-l1024/runs/bgagwijt)
 
-![](/images/2026-01-25-grpo-qwen-gsm8k/7b-reward-3.webp)
+![7B 将生成上限增至 1024 后，reward 中段下降后回升，主要在 0.8 至 1.0 之间](/images/2026-01-25-grpo-qwen-gsm8k/7b-reward-3.webp)
 
-![](/images/2026-01-25-grpo-qwen-gsm8k/7b-loss-3.webp)
+![7B 生成上限为 1024 时，loss 约 350 步出现尖峰，后段仍有小幅波动](/images/2026-01-25-grpo-qwen-gsm8k/7b-loss-3.webp)
 
-![](/images/2026-01-25-grpo-qwen-gsm8k/7b-clipped_ratio-3.webp)
+![7B 生成上限为 1024 时，截断比例在约 350 步出现尖峰，后段接近零](/images/2026-01-25-grpo-qwen-gsm8k/7b-clipped_ratio-3.webp)
+
+*上限放宽到 1024 后，约 350 步附近仍有截断比例和 loss 的尖峰，后期截断比例接近零。*
 
 ```log frame="terminal"
 ==============================
@@ -590,11 +606,13 @@ config = GRPOConfig(
 
 [<img src="/images/wandb-badge.svg" alt="Visualize in Weights & Biases" width="150" height="24"/>](https://wandb.ai/yowakkojay-ustc/qwen2.5-grpo-4gpu-7b-l1024/runs/pgw5xlpu)
 
-![](/images/2026-01-25-grpo-qwen-gsm8k/7b-reward-4.webp)
+![7B 拆分奖励后的总 reward 大部分在 2.1 至 2.4 之间波动](/images/2026-01-25-grpo-qwen-gsm8k/7b-reward-4.webp)
 
-![](/images/2026-01-25-grpo-qwen-gsm8k/7b-loss-4.webp)
+![7B 拆分奖励后的 loss 持续波动，多次出现正向尖峰](/images/2026-01-25-grpo-qwen-gsm8k/7b-loss-4.webp)
 
-![](/images/2026-01-25-grpo-qwen-gsm8k/7b-penalty-4.webp)
+![7B 拆分奖励后的平均重复惩罚多次低于零，最低接近负 0.1](/images/2026-01-25-grpo-qwen-gsm8k/7b-penalty-4.webp)
+
+*拆分奖励后，总 reward 大多在 2.1 到 2.4 之间，但重复惩罚仍多次低于零，复读并没有完全消失。*
 
 ```log frame="terminal"
 Base_7B: Accuracy=90.98%, AvgCorrectness=1.8196, AvgFormat=0.4511, AvgRepeatPenalty=-0.0346, AvgTotal=2.2361

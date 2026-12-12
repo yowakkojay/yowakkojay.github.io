@@ -12,16 +12,48 @@ const posts = (await getAllPosts()).sort(collectionDateSort);
 const [latest, ...more] = posts;
 const categories = getUniqueCategoriesWithCount(posts);
 const preview = more.sort((a, b) => Number(b.data.pinned) - Number(a.data.pinned)).slice(0, 3);
-const notes = (await getAllNotes()).slice(0, 2);
-const normalization = posts.find((post) => post.id === "2026-02-21-normalization");
+const notes = await getAllNotes();
+const entries = [...posts, ...notes];
+const firstReads = [
+	{
+		prompt: "最近在研究什么？",
+		links: [
+			{ id: "2026-01-25-grpo-qwen-gsm8k", label: "GRPO 实验" },
+			{ id: "2026-02-21-normalization", label: "归一化" },
+			{ id: "2026-12-12-arc-agi-3", label: "玩游戏的 AI" },
+		],
+	},
+	{
+		prompt: "还折腾过什么？",
+		links: [
+			{ id: "2023-08-06-paddle-dog", label: "机器狗" },
+			{ id: "2024-08-22-smart-car", label: "智能车" },
+			{ id: "2026-12-12-kaggle-arc-agi-3", label: "Kaggle 铜牌" },
+		],
+	},
+	{
+		prompt: "想认识一下我？",
+		links: [
+			{ id: "2026-12-12-rereading-competition-notes", label: "三年后，重读大二时写的比赛复盘" },
+		],
+	},
+]
+	.map(({ prompt, links }) => ({
+		prompt,
+		links: links.flatMap(({ id, label }) => {
+			const entry = entries.find((item) => item.id === id);
+			return entry ? [{ label, href: `/${entry.collection}s/${entry.id}/` }] : [];
+		}),
+	}))
+	.filter(({ links }) => links.length);
 ---
 
 <PageLayout meta={{ title: "首页" }}>
-	<section class="home-cover relative min-h-[620px] sm:min-h-[640px]">
+	<section class="home-cover relative" id="terrain">
 		<HeroCanvas />
 		<div class="relative" data-hero-text>
 			<h1 class="page-title">郁二杰的实验笔记</h1>
-			<p class="page-lead">我做大模型后训练，也研究智能体。在这里写下推导、实验和代码里遇到的难题。</p>
+			<p class="page-lead">我做大模型后训练，也研究智能体。平时写点技术文章，偶尔聊聊打比赛的事。</p>
 			{latest && (
 				<a class="paper-rule latest" href={`/posts/${latest.id}/`}>
 					<span class="text-accent text-xs font-semibold">新文</span>
@@ -30,18 +62,22 @@ const normalization = posts.find((post) => post.id === "2026-02-21-normalization
 				</a>
 			)}
 		</div>
-		{normalization && (
-			<a class="terrain-link hover:text-accent absolute end-0 bottom-0 py-2 text-xs text-muted" href={`/posts/${normalization.id}/#1-为什么要归一化`}>
-				读懂梯度下降 <span aria-hidden="true" class="text-accent">↗</span>
-			</a>
-		)}
+		<a class="terrain-link hover:text-accent absolute end-0 bottom-0 py-2 text-xs text-muted" href="/lab/">
+			实验室 · 看梯度怎么走 <span aria-hidden="true" class="text-accent">↗</span>
+		</a>
 	</section>
-	{categories.length > 0 && (
-		<section aria-labelledby="topics-heading" class="home-topics">
-			<h2 class="entry-title" id="topics-heading"><a href="/categories/">按专题阅读</a></h2>
-			<ul class="mt-4 flex flex-wrap gap-x-7 gap-y-2">
-				{categories.map(([slug, count]) => (
-					<li><a class="paper-link" href={`/categories/${slug}/`}>{getCategoryInfo(slug).name}<span class="text-accent font-mono text-xs">{count}</span></a></li>
+	{firstReads.length > 0 && (
+		<section aria-labelledby="start-heading" class="first-reads">
+			<div class="paper-row mb-4">
+				<h2 class="entry-title" id="start-heading">第一次来？</h2>
+				<a class="paper-link" href="/about/">关于我 <span aria-hidden="true" class="text-accent">↗</span></a>
+			</div>
+			<ul class="paper-rule" role="list">
+				{firstReads.map(({ prompt, links }) => (
+					<li>
+						<span class="text-muted">{prompt}</span>
+						<div>{links.map(({ href, label }) => <a href={href}>{label}</a>)}</div>
+					</li>
 				))}
 			</ul>
 		</section>
@@ -55,6 +91,14 @@ const normalization = posts.find((post) => post.id === "2026-02-21-normalization
 			<ul class="paper-rule" role="list">
 				{preview.map(post => <li><PostPreview post={post} withDesc /></li>)}
 			</ul>
+			{categories.length > 0 && (
+				<nav class="mt-5 flex flex-wrap items-baseline gap-x-5 gap-y-2" aria-label="按专题阅读">
+					<a class="paper-link font-semibold" href="/categories/">按专题阅读</a>
+					{categories.map(([slug, count]) => (
+						<a class="paper-link" href={`/categories/${slug}/`}>{getCategoryInfo(slug).name}<span class="text-accent font-mono text-xs">{count}</span></a>
+					))}
+				</nav>
+			)}
 		</section>
 	)}
 	{notes.length > 0 && (
@@ -63,7 +107,7 @@ const normalization = posts.find((post) => post.id === "2026-02-21-normalization
 				<h2 class="entry-title">手记</h2>
 				<a class="paper-link" href="/notes/">全部手记 <span aria-hidden="true" class="text-accent">↗</span></a>
 			</div>
-			<div class="paper-rule"><NoteList notes={notes} as="h3" /></div>
+			<div class="paper-rule"><NoteList notes={notes.slice(0, 2)} as="h3" /></div>
 		</section>
 	)}
 </PageLayout>
@@ -80,13 +124,34 @@ const normalization = posts.find((post) => post.id === "2026-02-21-normalization
 	.latest::before { width: 1.625rem; }
 	.latest span { flex-shrink: 0; }
 	.latest:hover { color: var(--color-accent); }
-	.home-topics { margin-top: 4.5rem; }
+	.home-cover { min-height: clamp(29rem, 100svh - 19rem, 40rem); }
+	.first-reads { margin-top: 3rem; }
+	.first-reads li {
+		display: grid;
+		grid-template-columns: 12rem 1fr;
+		align-items: baseline;
+		border-bottom: 1px solid var(--paper-line);
+		padding-block: 0.7rem;
+		font-size: 0.9375rem;
+	}
+	.first-reads li div { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
+	.first-reads li a {
+		padding-block: 0.4rem;
+		font-weight: 550;
+		text-decoration: underline;
+		text-decoration-color: var(--paper-line);
+		text-underline-offset: 0.35rem;
+	}
+	.first-reads li a:hover { color: var(--color-accent); text-decoration-color: currentColor; }
 	@media (width < 48rem) {
-		.home-topics { margin-top: clamp(4rem, 100svh - 46rem, 9rem); }
-		.home-cover :global(#hero-legend) { bottom: 0.5rem; }
+		.home-cover { min-height: clamp(26rem, 100svh - 21rem, 35rem); }
+		.first-reads { margin-top: 2rem; }
+		.first-reads li { grid-template-columns: 1fr; }
+		.first-reads li > span { font-size: 0.8125rem; }
+		.first-reads li div { column-gap: 1.25rem; }
 	}
 	@media (width < 23rem) {
-		.terrain-link { bottom: 1.55rem; }
+		.terrain-link { bottom: 2rem; }
 		.page-title { font-size: 2rem; }
 	}
 </style>

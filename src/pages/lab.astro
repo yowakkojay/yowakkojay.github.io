@@ -1,0 +1,163 @@
+---
+import PageLayout from "@/layouts/Base.astro";
+import { descentDiagram } from "@/utils/descentDiagram";
+import {
+	firstValue,
+	initialSteps,
+	layerExample,
+	layers,
+	learningRate,
+} from "@/utils/normalization";
+
+const example = layerExample(firstValue, "BN");
+const description = "拖动滑块，看梯度下降怎么走，再用同一组数字试试 BN、LN 和 RMSNorm。";
+---
+<PageLayout meta={{ title: "实验室", description }}>
+	<article data-pagefind-body>
+		<div class="paper-row">
+			<h1 class="page-title">实验室</h1>
+			<a class="paper-link" href="/#terrain">回首页换个优化器 <span class="text-accent" aria-hidden="true">↗</span></a>
+		</div>
+		<p class="page-lead">{description}</p>
+		<nav aria-label="实验目录" class="mt-4 flex flex-wrap gap-x-6 gap-y-2" data-pagefind-ignore>
+			<a class="paper-link" href="#descent"><span>01</span> 梯度下降</a>
+			<a class="paper-link" href="#layers"><span>02</span> 归一化</a>
+		</nav>
+		<noscript><p>打开 JavaScript 可以调整实验参数。下面保留了两组初始结果。</p></noscript>
+
+		<section id="descent" class="paper-rule">
+			<h2><span>01</span> 为什么会走折线？</h2>
+			<p>两次都从左上角出发，学习率都设为 {learningRate}。把步数拖回 0，再往前走几步，看看哪边先越过竖虚线。</p>
+			<figure>
+				<div class="diagram" set:html={descentDiagram()} />
+				<figcaption>空心点是起点，实心点是当前位置。两条虚线的交点是最低点。</figcaption>
+			</figure>
+			<div class="controls" hidden>
+				<label for="steps">走了 <output for="steps">{initialSteps}</output> 步</label>
+				<input type="range" id="steps" min="0" max="40" value={initialSteps} />
+				<button type="button" data-reset>回到起点</button>
+			</div>
+			<p>左边的山谷又窄又长。往右迈一步，很容易跨到山谷另一侧，下一步又得折回来。把两个特征都缩放到单位方差后，这个例子里的等高线就变成了圆。</p>
+			<details>
+				<summary>这两条路线怎么算的？</summary>
+				<p>假设两个特征都已中心化，彼此不相关，方差分别是 10 和 0.4。用 x、y 表示两个参数离最优值的偏差，平方损失去掉常数项后是 (10x² + 0.4y²) / 2，标准化后是 (x² + y²) / 2。</p>
+				<p>两张图各自在自己的坐标系里从 (−0.72, 0.84) 出发。每走一步，左图的 x 乘以 −0.8，y 乘以 0.928。右图的 x 和 y 都乘以 0.82。实际数据里，特征之间还可能有关联，标准化后等高线也可能仍然是椭圆。</p>
+			</details>
+		</section>
+
+		<section id="layers" class="paper-rule">
+			<h2><span>02</span> 改一个数，谁会跟着变？</h2>
+			<p>下面每行是一个样本，每列是一个特征。拖动滑块改左上角的数，看看输出里哪些位置会跟着变。再换一种算法试试。</p>
+			<fieldset class="modes" hidden>
+				<legend class="sr-only">选择归一化方法</legend>
+				{layers.map(mode => <label><input name="layer" type="radio" value={mode} checked={mode === "BN"} /> {mode}</label>)}
+			</fieldset>
+			<div class="matrices" data-pagefind-ignore>
+				{(["input","output"] as const).map(key => (
+					<table data-matrix={key}>
+						<caption>{key === "input" ? "输入" : "输出"}</caption>
+						<tbody>
+							{example[key].map(row => <tr>{row.map((val, i) => (
+								<td class:list={{ group: i === 0 }}>{key === "input" ? val : val.toFixed(2)}</td>
+							))}</tr>)}
+						</tbody>
+					</table>
+				))}
+			</div>
+			<div class="controls" hidden>
+				<label for="first">左上角 <output for="first">{firstValue}</output></label>
+				<input id="first" type="range" min="-8" max="12" value={firstValue} />
+				<button type="button" data-reset>重置</button>
+			</div>
+			<div aria-live="polite">
+				<p data-rule="BN">BN 按列计算。训练时，同一列里的三个样本共用一组均值和方差，所以改一个数，另外两个样本的输出也可能跟着变。</p>
+				<p data-rule="LN" hidden>LN 按行计算。在这里，第一行的四个特征一起算均值和方差，其他样本不受影响。</p>
+				<p data-rule="RMSNorm" hidden>RMSNorm 也按行计算。它把每个数直接除以这一行的均方根，省去了减均值这一步。看看第一行还有几个负数。</p>
+			</div>
+			<p class="fine">高亮标出和左上角一起参与计算的数。这里省略了仿射变换，开平方前加上 0.00001，结果保留两位小数。</p>
+		</section>
+		<a class="paper-link mt-8" href="/posts/2026-02-21-normalization/">接着读《归一化（BN、LN 与 RMSNorm）》 <span aria-hidden="true">↗</span></a>
+	</article>
+</PageLayout>
+<script>
+	import { layerExample, layers, plotPoints, surfaces, type Layer } from "@/utils/normalization";
+	document.addEventListener("astro:page-load", () => {
+		const steps = document.querySelector<HTMLInputElement>("#descent #steps");
+		const first = document.querySelector<HTMLInputElement>("#layers #first");
+		if (!steps || !first) return;
+		const renderPath = () => {
+			document.querySelector<HTMLOutputElement>("output[for=steps]")!.value = steps.value;
+			document.querySelectorAll<SVGSVGElement>("[data-plot]").forEach((svg, i) => {
+				const points = plotPoints(surfaces[i]!, steps.valueAsNumber);
+				svg.querySelector("polyline")!.setAttribute("points", points.map(p => p.cx + "," + p.cy).join(" "));
+				const end = points.at(-1)!;
+				const dot = svg.querySelector("[data-end]")!;
+				dot.setAttribute("cx", end.cx);
+				dot.setAttribute("cy", end.cy);
+			});
+		};
+		const renderLayers = () => {
+			const mode = document.querySelector<HTMLInputElement>("input[name=layer]:checked")!.value as Layer;
+			const values = layerExample(first.valueAsNumber, mode);
+			document.querySelector<HTMLOutputElement>("output[for=first]")!.value = first.value;
+			for (const key of ["input", "output"] as const) {
+				document.querySelectorAll<HTMLTableRowElement>(`[data-matrix="${key}"] tr`).forEach((row, i) => {
+					[...row.cells].forEach((cell, j) => {
+						cell.classList.toggle("group", mode === "BN" ? j === 0 : i === 0);
+						cell.textContent = values[key][i]![j]!.toFixed(key === "input" ? 0 : 2);
+					});
+				});
+			}
+			for (const rule of document.querySelectorAll<HTMLElement>("[data-rule]")) rule.hidden = rule.dataset.rule !== mode;
+		};
+		document.querySelectorAll<HTMLElement>(".controls, .modes").forEach(el => { el.hidden = false; });
+		steps.oninput = renderPath;
+		first.oninput = renderLayers;
+		const radios = document.querySelectorAll<HTMLInputElement>("input[name=layer]");
+		radios.forEach(el => { el.onchange = renderLayers; });
+		document.querySelector<HTMLButtonElement>("#descent [data-reset]")!.onclick = () => {
+			steps.value = steps.min;
+			renderPath();
+		};
+		document.querySelector<HTMLButtonElement>("#layers [data-reset]")!.onclick = () => {
+			first.value = first.defaultValue;
+			radios.forEach(el => { el.checked = el.value === layers[0]; });
+			renderLayers();
+		};
+		renderPath();
+		renderLayers();
+	});
+</script>
+<style>
+	article { max-width: 48rem; margin-inline: auto; }
+	section { margin-top: 2.75rem; padding-top: 1.75rem; }
+	h2 { font: 700 clamp(1.35rem, 3vw, 1.7rem)/1.45 var(--font-notebook); color: var(--color-accent-2); }
+	h2 span, .paper-link span { color: var(--color-accent); font: 500 0.9rem var(--font-mono); }
+	h2 span { margin-right: 0.5rem; }
+	section p { margin-top: 1rem; line-height: 1.85; }
+	figure { margin: 1.75rem 0 0.75rem; }
+	.diagram { --ink: var(--color-accent); --paper: var(--color-global-bg); }
+	.diagram :global(svg[role]) { width: 100%; height: auto; }
+	figcaption, .fine, details { color: var(--color-muted); font-size: 0.875rem; line-height: 1.75; }
+	figcaption { margin-top: 0.5rem; }
+	summary { cursor: pointer; padding-block: 0.875rem; text-decoration: underline; text-underline-offset: 0.25rem; }
+	details p { margin: 0 0 1rem; }
+	.controls:not([hidden]), .modes:not([hidden]) { display: flex; align-items: center; gap: 1rem; font-size: 0.9375rem; }
+	.controls { margin-top: 0.75rem; }
+	.controls output { color: var(--color-accent); display: inline-block; font-family: var(--font-mono); min-width: 2ch; text-align: right; }
+	label, input, button { cursor: pointer; }
+	button { min-height: 2.75rem; color: var(--color-accent); font-size: 0.875rem; }
+	input[type=range] { min-width: 3rem; flex: 1; height: 2.75rem; }
+	.modes { margin-block: 1rem; }
+	.modes label { display: flex; align-items: center; gap: 0.45rem; min-height: 2.75rem; }
+	.matrices { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; }
+	table { width: 100%; table-layout: fixed; font: 0.95rem/2.65 var(--font-mono); text-align: center; }
+	caption { font: 0.875rem/2 var(--font-sans); color: var(--color-muted); }
+	td { border: 1px solid var(--paper-line); }
+	td.group { background: color-mix(in srgb,var(--color-accent) 8%, transparent); color: var(--color-accent); font-weight: 600; }
+	@media (width < 40rem) {
+		.matrices { grid-template-columns: 1fr; gap: 0.75rem; }
+		table { line-height: 2.2; }
+		.controls:not([hidden]) { gap: 0.5rem; }
+	}
+</style>

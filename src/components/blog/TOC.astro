@@ -23,11 +23,11 @@ const toc = generateToc(Astro.props.headings);
 				<ol>{toc.map((heading) => <TOCHeading heading={heading} />)}</ol>
 			</nav>
 		</details>
-		<button type="button" hidden id="toc-trigger" aria-haspopup="dialog" aria-controls="toc-sheet" aria-label="打开文章目录">
+		<button type="button" hidden data-pagefind-ignore id="toc-trigger" aria-haspopup="dialog" aria-controls="toc-sheet" aria-label="打开文章目录">
 			<Icon name="mdi:format-list-bulleted" class="text-accent size-5 shrink-0" aria-hidden="true" />
 			目录 <span class="truncate text-muted text-sm font-normal"></span>
 		</button>
-		<dialog id="toc-sheet" aria-label="文章目录" class="bg-global-bg text-global-text fixed m-auto w-[min(92vw,32rem)] rounded-2xl p-5 shadow-xl">
+		<dialog data-pagefind-ignore id="toc-sheet" aria-label="文章目录" class="bg-global-bg text-global-text fixed m-auto w-[min(92vw,32rem)] rounded-2xl p-5 shadow-xl">
 			<div class="flex items-center justify-between">
 				<strong class="font-notebook text-xl">目录</strong>
 				<form method="dialog"><button class="flex size-10 cursor-pointer items-center justify-center" aria-label="关闭目录" autofocus><Icon name="mdi:close" class="size-5" /></button></form>
