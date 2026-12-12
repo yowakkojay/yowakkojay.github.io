@@ -4,6 +4,7 @@ title: {{TITLE}}
 description: 一句话概括这条笔记。
 publishDate: {{PUBLISH_DATE}}
 draft: true
+kind: short
 ---
 
 ## 问题或观察

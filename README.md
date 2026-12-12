@@ -26,9 +26,10 @@ npm run preview
 ```sh
 npm run new:post -- my-experiment "我的实验记录"
 npm run new:note -- paper-reading "论文速记"
+npm run new:essay -- weekend-thoughts "周末随想"
 ```
 
-命令从 `templates/` 创建带日期前缀的 Markdown，默认 `draft: true`，不会覆盖同名文件。文章在 `src/content/post/`，短笔记在 `src/content/note/`。日期文件名前缀按北京时间生成。
+命令从 `templates/` 创建带日期前缀的 Markdown，默认 `draft: true`，不会覆盖同名文件。文章在 `src/content/post/`，手记（短笔记与随笔）都在 `src/content/note/`。日期文件名前缀按北京时间生成。`new:note` 使用短笔记模板，`new:essay` 创建一篇可以直接写正文的随笔。
 
 1. 补全标题、摘要、分类与标签。
 2. 按模板记录问题、结论、推导、实验环境、代码与参考资料。
@@ -53,12 +54,13 @@ pinned: false
 ---
 ```
 
-| 字段          | 文章 | 短笔记 | 说明                                   |
+| 字段          | 文章 | 手记   | 说明                                   |
 | ------------- | ---- | ------ | -------------------------------------- |
 | `title`       | 必填 | 必填   | 最多 60 字符                           |
 | `description` | 必填 | 可选   | 列表、搜索引擎与分享摘要               |
 | `publishDate` | 必填 | 必填   | `YYYY-MM-DD` 或带时区的 ISO 时间       |
 | `draft`       | 可选 | 可选   | 默认 false；创建命令显式设为 true      |
+| `kind`        | —    | 可选   | `short`（默认）或 `essay`               |
 | `updatedDate` | 可选 | —      | 不可早于发布日期                       |
 | `category`    | 可选 | —      | 稳定的分类 slug                        |
 | `tags`        | 可选 | —      | 自动去重并转小写                       |
@@ -75,7 +77,7 @@ pinned: false
 - 行内公式 `$...$`，块级公式 `$$...$$`；代码块声明语言，例如 `python`。
 - 链接到章节时使用页面实际生成的标题 ID。生产构建会检查站内资源和锚点。
 
-## 专题与短笔记
+## 专题与手记
 
 专题入口为 `/categories/`，由 `src/data/categories.ts` 维护中文名称、简介和 `readingOrder`：
 
@@ -87,7 +89,9 @@ pinned: false
 
 推荐阅读顺序填写文章文件名（不带 `.md`）。只有已公开且属于该分类的文章会出现在生产专题页。新分类未配置介绍时也能生成列表页。
 
-短笔记适合论文速记、单次实验观察和踩坑记录，不必凑成长文。入口 `/notes/`，独立订阅 `/notes/rss.xml`。自定义标签介绍可写在 `src/content/tag/<标签>.md`。
+手记总入口为 `/notes/`，短笔记为 `/notes/short/`，随笔为 `/notes/essays/`，共用独立订阅 `/notes/rss.xml`。短笔记适合论文速记、单次实验观察和踩坑记录，随笔用于更自由的思考与日常记录。
+
+在手记 frontmatter 中设置 `kind: short` 或 `kind: essay` 即可切换类型，原文件名和地址都能保留。省略 `kind` 时默认归为短笔记。自定义标签介绍可写在 `src/content/tag/<标签>.md`。
 
 ## 检查与上线
 
@@ -108,7 +112,7 @@ npm run build
 
 ### 预约发布
 
-生产构建只包含 `draft: false` 且 `publishDate` 已到的文章和短笔记；首页、专题、RSS、分享图和搜索索引使用相同发布规则。
+生产构建只包含 `draft: false` 且 `publishDate` 已到的文章和手记；首页、专题、RSS、分享图和搜索索引使用相同发布规则。
 
 工作流每小时第 17 分钟（UTC）触发重建，也支持 Actions 页面手动运行。GitHub 定时任务可能延迟，所以这是“下一次成功构建发布”，不是精确到分钟的定时服务。公开仓库长期无活动时，GitHub 也可能停用定时工作流。
 

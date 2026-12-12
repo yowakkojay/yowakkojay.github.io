@@ -1,14 +1,14 @@
 import rss from "@astrojs/rss";
 import { getAllNotes } from "@/data/note";
 import { siteConfig } from "@/site.config";
-import { collectionDateSort } from "@/utils/date";
+import { journalDescription } from "@/utils/journal";
 
 export const GET = async () => {
-	const notes = (await getAllNotes()).sort(collectionDateSort);
+	const notes = await getAllNotes();
 
 	return rss({
-		title: `${siteConfig.title} · 短笔记`,
-		description: "参赛经历、论文速记、实验观察与工程踩坑记录",
+		title: `${siteConfig.title} · 手记`,
+		description: journalDescription,
 		site: import.meta.env.SITE,
 		items: notes.map((note) => ({
 			title: note.data.title,

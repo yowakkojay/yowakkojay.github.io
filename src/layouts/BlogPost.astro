@@ -9,7 +9,7 @@ import ImageLightbox from "@/components/ImageLightbox.astro";
 import BaseLayout from "./Base.astro";
 
 interface Props {
-	post: CollectionEntry<"post">;
+	post: CollectionEntry<"post" | "note">;
 	nextInTopic: CollectionEntry<"post"> | null;
 	newerPost?: CollectionEntry<"post"> | null;
 	olderPost?: CollectionEntry<"post"> | null;
@@ -18,8 +18,9 @@ interface Props {
 const { post, nextInTopic } = Astro.props;
 const newerPost = Astro.props.newerPost?.id === nextInTopic?.id ? null : Astro.props.newerPost;
 const olderPost = Astro.props.olderPost?.id === nextInTopic?.id ? null : Astro.props.olderPost;
-const { ogImage, title, description, updatedDate, publishDate } = post.data;
-const socialImage = ogImage ?? `/og-image/${post.id}.png`;
+const { title, description, publishDate } = post.data;
+const article = post.collection === "post" ? post.data : null;
+const socialImage = article?.ogImage ?? `/og-image/${article ? "" : "notes/"}${post.id}.png`;
 const articleDate = publishDate.toISOString();
 const { headings, remarkPluginFrontmatter } = await render(post);
 const readingTime = `约 ${remarkPluginFrontmatter.readingTimeMinutes as number} 分钟`;
@@ -28,8 +29,8 @@ const readingTime = `约 ${remarkPluginFrontmatter.readingTimeMinutes as number}
 <BaseLayout
 	meta={{
 		articleDate,
-		modifiedDate: updatedDate?.toISOString(),
-		description,
+		modifiedDate: article?.updatedDate?.toISOString(),
+		description: description || title,
 		ogImage: socialImage,
 		title,
 	}}
@@ -45,9 +46,9 @@ const readingTime = `约 ${remarkPluginFrontmatter.readingTimeMinutes as number}
 				<div class="prose prose-headings:font-semibold prose-headings:text-accent-2" data-reading-body>
 					<slot />
 				</div>
-				{post.data.tags.length > 0 && (
+				{article && article.tags.length > 0 && (
 					<ul class="text-muted mt-10 flex flex-wrap gap-x-4 gap-y-2 font-mono text-sm" aria-label="文章标签">
-						{post.data.tags.map((tag) => (
+						{article.tags.map((tag) => (
 							<li><a class="hover:text-accent inline-block py-1" data-pagefind-filter={`tag:${tag}`} href={`/tags/${tag}/`}>#{tag}</a></li>
 						))}
 					</ul>

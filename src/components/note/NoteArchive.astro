@@ -1,0 +1,69 @@
+---
+import type { CollectionEntry } from "astro:content";
+import type { Page } from "astro";
+import PageHeading from "@/components/PageHeading.astro";
+import Pagination from "@/components/Paginator.astro";
+import PageLayout from "@/layouts/Base.astro";
+import { journalDescription, noteKinds, noteSections } from "@/utils/journal";
+import NoteList from "./NoteList.astro";
+
+interface Props {
+	page: Page<CollectionEntry<"note">>;
+	active: keyof typeof noteSections;
+	counts: Record<keyof typeof noteSections, number>;
+}
+
+const { page, active, counts } = Astro.props;
+const title = active === "all" ? "手记" : `${noteSections[active].label} · 手记`;
+const sections = ["all", ...noteKinds] as const;
+---
+
+<PageLayout meta={{ title, description: journalDescription }}>
+	<PageHeading title="手记" rss="/notes/rss.xml">
+		<p class="page-lead">{journalDescription}</p>
+	</PageHeading>
+	<nav aria-label="手记分类" class="journal-nav" data-pagefind-ignore>
+		{sections.map((section) => (
+			<a
+				href={section === "all" ? "/notes/" : `/notes/${noteSections[section].slug}/`}
+				aria-current={active === section ? "page" : undefined}
+			>
+				{noteSections[section].label}
+				<span class="font-mono text-xs" aria-hidden="true">{counts[section]}</span>
+			</a>
+		))}
+	</nav>
+	{page.total ? (
+		<NoteList notes={page.data} eagerFirstImage />
+	) : (
+		<p class="text-muted mt-8">还没有{active === "all" ? "手记" : noteSections[active].label}。</p>
+	)}
+	<Pagination page={page} />
+</PageLayout>
+
+<style>
+	.journal-nav {
+		display: flex;
+		gap: clamp(1.25rem, 4vw, 2.25rem);
+		margin-top: 1.25rem;
+		border-bottom: 1px solid var(--paper-line);
+	}
+	a {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		min-height: 2.875rem;
+		margin-bottom: -1px;
+		border-bottom: 2px solid transparent;
+		color: var(--color-muted);
+		font-size: 0.9375rem;
+	}
+	a[aria-current] {
+		border-color: var(--color-accent);
+		color: var(--color-accent-2);
+		font-weight: 650;
+	}
+	a[aria-current] span, a:hover {
+		color: var(--color-accent);
+	}
+</style>

@@ -1,4 +1,5 @@
 import type { APIContext, InferGetStaticPropsType } from "astro";
+import { getAllNotes } from "@/data/note";
 import { getAllPosts } from "@/data/post";
 import { getFormattedDate } from "@/utils/date";
 import { readCache, writeToCache } from "./_cacheUtil";
@@ -30,16 +31,19 @@ export async function GET(context: APIContext) {
 }
 
 export async function getStaticPaths() {
-	const posts = await getAllPosts();
-	return posts
-		.values()
-		.filter(({ data }) => !data.ogImage)
-		.map((post) => ({
-			params: { slug: post.id },
-			props: {
-				pubDate: post.data.updatedDate ?? post.data.publishDate,
-				title: post.data.title,
-			},
-		}))
-		.toArray();
+	const [posts, notes] = await Promise.all([getAllPosts(), getAllNotes()]);
+	return [
+		...posts
+			.filter(({ data }) => !data.ogImage)
+			.map(({ id, data }) => ({
+				params: { slug: id },
+				props: { pubDate: data.updatedDate ?? data.publishDate, title: data.title },
+			})),
+		...notes
+			.filter(({ data }) => data.kind === "essay")
+			.map(({ id, data }) => ({
+				params: { slug: `notes/${id}` },
+				props: { pubDate: data.publishDate, title: data.title },
+			})),
+	];
 }

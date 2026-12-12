@@ -1,0 +1,15 @@
+---
+import { type NoteKind, noteSections } from "@/utils/journal";
+
+interface Props {
+	kind: NoteKind;
+}
+
+const { label, slug } = noteSections[Astro.props.kind];
+---
+
+<nav class="flex items-center gap-3" aria-label="手记导航" data-pagefind-ignore>
+	<a class="paper-link" href="/notes/"><span aria-hidden="true" class="text-accent">←</span> 手记</a>
+	<span aria-hidden="true">/</span>
+	<a class="paper-link" href={`/notes/${slug}/`}>{label}</a>
+</nav>

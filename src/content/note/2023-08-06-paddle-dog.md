@@ -19,4 +19,4 @@ draft: false
 
 ![机器狗巡线时的画面，青色标出了拐向左边的引导线。](../../assets/notes/paddle-dog-turn.png)
 
-[线上打榜复盘](https://github.com/sixteeeenTang/Self-reflection/blob/main/summary/2023百度飞桨打榜赛——飞桨小汪赛道总结.md) · [区域赛复盘](https://github.com/sixteeeenTang/Self-reflection/blob/main/summary/2023百度飞桨区域赛——飞桨小汪赛道总结.md) · [三年后再读](/posts/2026-12-12-rereading-competition-notes/)
+[线上打榜复盘](https://github.com/sixteeeenTang/Self-reflection/blob/main/summary/2023百度飞桨打榜赛——飞桨小汪赛道总结.md) · [区域赛复盘](https://github.com/sixteeeenTang/Self-reflection/blob/main/summary/2023百度飞桨区域赛——飞桨小汪赛道总结.md) · [三年后再读](/notes/2026-12-12-rereading-competition-notes/)

@@ -13,6 +13,7 @@
 		"test": "node --experimental-strip-types --test tests/*.test.ts",
 		"new:post": "node scripts/new-content.mjs post",
 		"new:note": "node scripts/new-content.mjs note",
+		"new:essay": "node scripts/new-content.mjs essay",
 		"preview": "astro preview",
 		"check": "astro check && biome check",
 		"lint": "biome check --write",

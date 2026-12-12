@@ -2,6 +2,7 @@ import { defineCollection } from "astro:content";
 import { glob } from "astro/loaders";
 import { z } from "astro/zod";
 import { contentDateSchema } from "./utils/content-schema";
+import { noteKinds } from "./utils/journal";
 
 function removeDupsAndLowerCase(array: string[]) {
 	return [...new Set(array.map((str) => str.trim().toLowerCase()).filter(Boolean))];
@@ -44,6 +45,7 @@ const note = defineCollection({
 	loader: glob({ base: "./src/content/note", pattern: "**/*.{md,mdx}" }),
 	schema: ({ image }) =>
 		baseSchema.extend({
+			kind: z.enum(noteKinds).default("short"),
 			description: z.string().optional(),
 			previewImage: z
 				.object({ src: image(), alt: z.string(), caption: z.string().optional() })

@@ -73,7 +73,11 @@ const socialImageURL = new URL(ogImage ? ogImage : "/social-card.png", Astro.sit
 <link href="/sitemap-index.xml" rel="sitemap" />
 
 {/* RSS auto-discovery */}
-<link href="/rss.xml" title="博客" rel="alternate" type="application/rss+xml" />
+{Astro.url.pathname.startsWith("/notes/") ? (
+	<link href="/notes/rss.xml" title="手记" rel="alternate" type="application/rss+xml" />
+) : (
+	<link href="/rss.xml" title="博客" rel="alternate" type="application/rss+xml" />
+)}
 
 {/* Webmentions */}
 {

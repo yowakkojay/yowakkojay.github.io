@@ -50,7 +50,7 @@ export const menuLinks: { path: string; title: string; icon: string }[] = [
 	},
 	{
 		path: "/notes/",
-		title: "短笔记",
+		title: "手记",
 		icon: "mdi:notebook-outline",
 	},
 	{

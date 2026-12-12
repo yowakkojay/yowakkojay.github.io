@@ -1,8 +1,10 @@
 ---
+import { render } from "astro:content";
 import type { GetStaticPaths, InferGetStaticPropsType } from "astro";
 import Note from "@/components/note/Note.astro";
 import { getAllNotes } from "@/data/note";
 import PageLayout from "@/layouts/Base.astro";
+import BlogPost from "@/layouts/BlogPost.astro";
 
 // if you're using an adaptor in SSR mode, getStaticPaths wont work -> https://docs.astro.build/en/guides/routing/#modifying-the-slug-example-for-ssr
 export const getStaticPaths = (async () => {
@@ -16,6 +18,7 @@ export const getStaticPaths = (async () => {
 export type Props = InferGetStaticPropsType<typeof getStaticPaths>;
 
 const { note } = Astro.props;
+const { Content } = await render(note);
 
 const meta = {
 	description: note.data.description || `关于「${note.data.title}」的短笔记`,
@@ -24,6 +27,12 @@ const meta = {
 };
 ---
 
-<PageLayout meta={meta}>
-	<Note note={note} />
-</PageLayout>
+{note.data.kind === "essay" ? (
+	<BlogPost post={note} nextInTopic={null}>
+		<Content />
+	</BlogPost>
+) : (
+	<PageLayout meta={meta}>
+		<Note note={note}><Content /></Note>
+	</PageLayout>
+)}

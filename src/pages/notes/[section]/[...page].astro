@@ -1,0 +1,21 @@
+---
+import type { GetStaticPaths, InferGetStaticPropsType } from "astro";
+import NoteArchive from "@/components/note/NoteArchive.astro";
+import { getNoteArchive, notesPerPage } from "@/data/note";
+import { noteKinds, noteSections } from "@/utils/journal";
+
+export const getStaticPaths = (async ({ paginate }) => {
+	const archive = await getNoteArchive();
+	return noteKinds.flatMap((kind) =>
+		paginate(archive[kind], {
+			pageSize: notesPerPage,
+			params: { section: noteSections[kind].slug },
+			props: { active: kind, counts: archive.counts },
+		}),
+	);
+}) satisfies GetStaticPaths;
+
+type Props = InferGetStaticPropsType<typeof getStaticPaths>;
+---
+
+<NoteArchive {...Astro.props} />

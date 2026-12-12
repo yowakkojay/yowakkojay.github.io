@@ -1,26 +1,26 @@
 ---
-import { type CollectionEntry, render } from "astro:content";
+import type { CollectionEntry } from "astro:content";
 import ImageLightbox from "@/components/ImageLightbox.astro";
 import { notebookDate } from "@/utils/date";
+import NoteLinks from "./NoteLinks.astro";
 
 interface Props {
 	note: CollectionEntry<"note">;
 }
 
 const { note } = Astro.props;
-const { Content } = await render(note);
 const { title, publishDate } = note.data;
 ---
 
 <article class="mx-auto max-w-[45rem]" data-pagefind-body>
 	<div class="paper-row">
-		<a class="paper-link" href="/notes/"><span aria-hidden="true" class="text-accent">←</span> 短笔记</a>
+		<NoteLinks kind={note.data.kind} />
 		<time class="font-mono text-xs" datetime={publishDate.toISOString()}>{notebookDate(publishDate)}</time>
 	</div>
 	<h1 class="story-title mt-4 mb-5">{title}</h1>
 	<div class="paper-rule">
 		<div class="prose prose-cactus max-w-none pt-5 leading-[1.82] [&>p]:my-4 [&>p:first-child]:mt-0 [&_img]:my-0" data-note-body>
-			<Content />
+			<slot />
 		</div>
 	</div>
 </article>

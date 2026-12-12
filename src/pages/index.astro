@@ -12,7 +12,7 @@ const posts = (await getAllPosts()).sort(collectionDateSort);
 const [latest, ...more] = posts;
 const categories = getUniqueCategoriesWithCount(posts);
 const preview = more.sort((a, b) => Number(b.data.pinned) - Number(a.data.pinned)).slice(0, 3);
-const notes = (await getAllNotes()).sort(collectionDateSort).slice(0, 2);
+const notes = (await getAllNotes()).slice(0, 2);
 const normalization = posts.find((post) => post.id === "2026-02-21-normalization");
 ---
 
@@ -60,10 +60,10 @@ const normalization = posts.find((post) => post.id === "2026-02-21-normalization
 	{notes.length > 0 && (
 		<section class="mt-14">
 			<div class="paper-row mb-5">
-				<h2 class="entry-title">短笔记</h2>
-				<a class="paper-link" href="/notes/">全部笔记 <span aria-hidden="true" class="text-accent">↗</span></a>
+				<h2 class="entry-title">手记</h2>
+				<a class="paper-link" href="/notes/">全部手记 <span aria-hidden="true" class="text-accent">↗</span></a>
 			</div>
-			<NoteList notes={notes} as="h3" />
+			<div class="paper-rule"><NoteList notes={notes} as="h3" /></div>
 		</section>
 	)}
 </PageLayout>

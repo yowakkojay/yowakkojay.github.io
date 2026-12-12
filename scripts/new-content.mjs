@@ -4,25 +4,26 @@ import path from "node:path";
 const [kind, slug, ...titleParts] = process.argv.slice(2);
 const title = titleParts.join(" ").trim();
 if (
-	!["post", "note"].includes(kind) ||
+	!["post", "note", "essay"].includes(kind) ||
 	!slug ||
 	!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(slug) ||
 	!title ||
 	title.length > 60
 ) {
 	console.error(
-		'用法：npm run new:post -- english-slug "文章标题"（最多 60 字）；短笔记使用 new:note。',
+		'用 npm run new:post -- english-slug "文章标题" 创建文章（标题最多 60 字）。短笔记用 new:note，随笔用 new:essay。',
 	);
 	process.exit(1);
 }
 
 const now = new Date();
 const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(now);
+const collection = kind === "post" ? "post" : "note";
 const template = readFileSync(new URL(`../templates/${kind}.md`, import.meta.url), "utf8");
 const content = template
 	.replace("{{TITLE}}", JSON.stringify(title))
 	.replace("{{PUBLISH_DATE}}", JSON.stringify(now.toISOString()));
-const directory = path.join("src", "content", kind);
+const directory = path.join("src", "content", collection);
 const file = path.join(directory, `${date}-${slug}.md`);
 mkdirSync(directory, { recursive: true });
 try {

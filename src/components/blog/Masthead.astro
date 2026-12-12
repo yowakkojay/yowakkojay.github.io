@@ -1,32 +1,36 @@
 ---
 import { Image } from "astro:assets";
 import type { CollectionEntry } from "astro:content";
+import NoteLinks from "@/components/note/NoteLinks.astro";
 import { getCategoryInfo } from "@/data/categories";
 import { notebookDate } from "@/utils/date";
 
 interface Props {
-	content: CollectionEntry<"post">;
+	content: CollectionEntry<"post" | "note">;
 	readingTime: string;
 	chapters: number;
 }
 
-const {
-	content: { data },
-	readingTime,
-	chapters,
-} = Astro.props;
+const { content, readingTime, chapters } = Astro.props;
+const { data } = content;
+const post = content.collection === "post" ? content.data : null;
+const category = post?.category;
 ---
 
-{data.coverImage && (
+{post?.coverImage && (
 	<div class="mb-6 aspect-video">
-		<Image alt={data.coverImage.alt} layout="constrained" width={748} height={420} priority src={data.coverImage.src} />
+		<Image alt={post.coverImage.alt} layout="constrained" width={748} height={420} priority src={post.coverImage.src} />
 	</div>
 )}
 <div class="paper-row">
-	<a class="paper-link" href={data.category ? `/categories/${data.category}/` : "/posts/"}>
-		<span class="text-accent" aria-hidden="true">←</span>
-		{data.category ? getCategoryInfo(data.category).name : "文章归档"}
-	</a>
+	{content.collection === "note" ? (
+		<NoteLinks kind={content.data.kind} />
+	) : (
+		<a class="paper-link" href={category ? `/categories/${category}/` : "/posts/"}>
+			<span class="text-accent" aria-hidden="true">←</span>
+			{category ? getCategoryInfo(category).name : "文章归档"}
+		</a>
+	)}
 	<time class="font-mono text-xs" datetime={data.publishDate.toISOString()}>{notebookDate(data.publishDate)}</time>
 </div>
 <h1 class="story-title mt-3 mb-3">
@@ -35,7 +39,7 @@ const {
 <div class="paper-row justify-start">
 	<span>{readingTime}</span>
 	{chapters > 0 && <span>·　{chapters} 个章节</span>}
-	{data.updatedDate && <time datetime={data.updatedDate.toISOString()}>·　更新于 {notebookDate(data.updatedDate)}</time>}
+	{post?.updatedDate && <time datetime={post.updatedDate.toISOString()}>·　更新于 {notebookDate(post.updatedDate)}</time>}
 </div>
 <div data-pagefind-ignore hidden id="resume-reading" class="mt-3">
 	<button class="text-accent cursor-pointer text-start text-sm" type="button"></button>
