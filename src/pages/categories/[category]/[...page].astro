@@ -1,88 +1,59 @@
 ---
 import type { GetStaticPaths, InferGetStaticPropsType } from "astro";
-import { Icon } from "astro-icon/components";
-import PostPreview from "@/components/blog/PostPreview.astro";
 import Pagination from "@/components/Paginator.astro";
-import { getCategoryInfo } from "@/data/categories";
+import { getCategoryInfo, readingPath } from "@/data/categories";
 import { getAllPosts, getUniqueCategories } from "@/data/post";
 import PageLayout from "@/layouts/Base.astro";
 import { collectionDateSort } from "@/utils/date";
 
 export const getStaticPaths = (async ({ paginate }) => {
-	const allPosts = await getAllPosts();
-	const sortedPosts = allPosts.sort(collectionDateSort);
-	const uniqueCategories = getUniqueCategories(sortedPosts);
-
-	return uniqueCategories.flatMap((category) => {
-		const postsWithCategory = sortedPosts.filter((post) => post.data.category === category);
-		const readingOrder = getCategoryInfo(category).readingOrder;
-		const recommendedPosts = readingOrder.flatMap((id) =>
-			postsWithCategory.filter((post) => post.id === id),
-		);
-		return paginate(postsWithCategory, {
+	const posts = (await getAllPosts()).sort(collectionDateSort);
+	return getUniqueCategories(posts).flatMap((category) => {
+		const path = readingPath(category, posts);
+		return paginate(path, {
 			pageSize: 10,
 			params: { category },
-			props: { recommendedPosts },
+			props: { guideLength: path.filter((item) => item.step).length },
 		});
 	});
 }) satisfies GetStaticPaths;
 
 type Props = InferGetStaticPropsType<typeof getStaticPaths>;
-
-const { page, recommendedPosts } = Astro.props as Props;
-const { category } = Astro.params;
-const info = getCategoryInfo(category);
-
-const meta = {
-	description: info.description,
-	title: `专题：${info.name}`,
-};
-
-const paginationProps = {
-	...(page.url.prev && {
-		prevUrl: {
-			text: "← 上一页",
-			url: page.url.prev,
-		},
-	}),
-	...(page.url.next && {
-		nextUrl: {
-			text: "下一页 →",
-			url: page.url.next,
-		},
-	}),
-};
+const { page, guideLength } = Astro.props;
+const info = getCategoryInfo(Astro.params.category);
 ---
 
-<PageLayout meta={meta}>
-	<nav class="mb-8" aria-label="当前位置">
-		<ul class="flex items-center">
-			<li class="flex items-center">
-				<a class="text-accent" href="/categories/">全部专题</a>
-				<Icon aria-hidden="true" name="mdi:chevron-right" class="mx-1.5" />
+<PageLayout meta={{ description: info.description, title: `专题：${info.name}` }}>
+	<div class="paper-row mb-4">
+		<a class="paper-link" href="/categories/"><span class="text-accent" aria-hidden="true">←</span> 全部专题</a>
+		<span class="font-mono text-xs">{page.total} 篇文章</span>
+	</div>
+	<h1 class="page-title">{info.name}</h1>
+	<p class="page-lead mb-5 sm:mb-8">{info.description}</p>
+	<ol class="paper-rule" start={page.start + 1} aria-label="推荐阅读顺序">
+		{page.data.map(({ post, step }, i) => (
+			<li>
+				{guideLength > 0 && page.start + i === guideLength && <h2 class="entry-title pt-8">延伸阅读</h2>}
+				<a class="chapter" href={`/posts/${post.id}/`}>
+					<span aria-hidden="true" class="text-accent font-notebook text-[2rem] leading-none tracking-tight sm:text-4xl">{String(page.start + i + 1).padStart(2,"0")}</span>
+					<div>
+						{step && <p class="text-muted mb-1 text-[0.8125rem]">{step.label}</p>}
+						<h2 class="entry-title">{post.data.title}</h2>
+						<p class="text-muted mt-2 text-sm leading-6 text-pretty sm:text-base">{step?.question ?? post.data.description}</p>
+					</div>
+				</a>
 			</li>
-			<li aria-current="page">{info.name}</li>
-		</ul>
-	</nav>
-	<h1 class="title">{info.name}</h1>
-	<p class="text-muted mt-4">{info.description}</p>
-	{page.currentPage === 1 && recommendedPosts.length > 0 && (
-		<section class="mt-10" aria-labelledby="reading-order">
-			<h2 class="title text-xl" id="reading-order">建议从这里读起</h2>
-			<ol class="mt-4 list-decimal space-y-3 ps-6">
-				{recommendedPosts.map((post) => <li><a class="cactus-link" href={`/posts/${post.id}/`}>{post.data.title}</a></li>)}
-			</ol>
-		</section>
-	)}
-	<h2 class="title mt-12 text-xl">全部文章 <span class="text-muted font-mono text-sm">{page.total} 篇</span></h2>
-	<ul class="mt-8 space-y-6">
-		{
-			page.data.map((p) => (
-				<li>
-					<PostPreview as="h2" post={p} />
-				</li>
-			))
-		}
-	</ul>
-	<Pagination {...paginationProps} />
+		))}
+	</ol>
+	<Pagination page={page} />
 </PageLayout>
+
+<style>
+	.chapter {
+		display: grid;
+		grid-template-columns: clamp(2.75rem, 8vw, 5.75rem) minmax(0, 1fr);
+		gap: 0.875rem;
+		padding-block: clamp(1.5rem, 3vw, 2.375rem);
+		border-bottom: 1px solid var(--paper-line);
+	}
+</style>

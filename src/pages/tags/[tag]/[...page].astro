@@ -1,7 +1,6 @@
 ---
 import { render } from "astro:content";
 import type { GetStaticPaths, InferGetStaticPropsType } from "astro";
-import { Icon } from "astro-icon/components";
 import PostPreview from "@/components/blog/PostPreview.astro";
 import Pagination from "@/components/Paginator.astro";
 import { getAllPosts, getTagMeta, getUniqueTags } from "@/data/post";
@@ -34,46 +33,20 @@ const meta = {
 	description: tagMeta?.data.description ?? `标签「${tag}」下的全部文章`,
 	title: tagMeta?.data.title ?? `标签：${tag}`,
 };
-
-const paginationProps = {
-	...(page.url.prev && {
-		prevUrl: {
-			text: "← 上一页",
-			url: page.url.prev,
-		},
-	}),
-	...(page.url.next && {
-		nextUrl: {
-			text: "下一页 →",
-			url: page.url.next,
-		},
-	}),
-};
 ---
 
 <PageLayout meta={meta}>
-	<nav class="mb-8" aria-label="Breadcrumbs">
-		<ul class="flex items-center">
-			<li class="flex items-center">
-				<a class="text-accent" href="/tags/">全部标签</a>
-				<Icon aria-hidden="true" name="mdi:chevron-right" class="mx-1.5" />
-			</li>
-			<li aria-current="page" class=""><span aria-hidden="true">#</span>{tag}</li>
-		</ul>
-	</nav>
-	<h1 class="title capitalize">{tagMeta?.data.title ?? `标签：${tag}`}</h1>
-	<div class="prose prose-sm prose-cactus mb-16 max-w-none">
-		{tagMeta?.data.description && <p>{tagMeta.data.description}</p>}
-		{TagContent && <TagContent />}
+	<div class="paper-row mb-4">
+		<a class="paper-link" href="/tags/"><span class="text-accent" aria-hidden="true">←</span> 标签索引</a>
+		<span>{page.total} 篇文章</span>
 	</div>
-	<ul class="space-y-6">
-		{
-			page.data.map((p) => (
-				<li>
-					<PostPreview as="h2" post={p} />
-				</li>
-			))
-		}
+	<h1 class="page-title">{tagMeta?.data.title ?? `#${tag}`}</h1>
+	{tagMeta && <div class="prose prose-cactus mt-5 max-w-none">
+		{tagMeta.data.description && <p>{tagMeta.data.description}</p>}
+		{TagContent && <TagContent />}
+	</div>}
+	<ul class="paper-rule mt-8">
+		{page.data.map((post) => <li><PostPreview as="h2" post={post} /></li>)}
 	</ul>
-	<Pagination {...paginationProps} />
+	<Pagination page={page} />
 </PageLayout>

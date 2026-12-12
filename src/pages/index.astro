@@ -1,93 +1,92 @@
 ---
-import type { CollectionEntry } from "astro:content";
 import PostPreview from "@/components/blog/PostPreview.astro";
 import HeroCanvas from "@/components/HeroCanvas.astro";
 import NoteList from "@/components/note/NoteList.astro";
-import SocialList from "@/components/SocialList.astro";
 import { getCategoryInfo } from "@/data/categories";
 import { getAllNotes } from "@/data/note";
 import { getAllPosts, getUniqueCategoriesWithCount } from "@/data/post";
 import PageLayout from "@/layouts/Base.astro";
 import { collectionDateSort } from "@/utils/date";
 
-// Posts
-const MAX_POSTS = 10;
-const allPosts = await getAllPosts();
-const categories = getUniqueCategoriesWithCount(allPosts);
-const allPostsByDate = allPosts.sort(collectionDateSort) as CollectionEntry<"post">[];
-const latestPosts = allPostsByDate.slice(0, MAX_POSTS);
-
-// Pinned Posts, set to a max of 3;
-const MAX_PINNED_POSTS = 3;
-const pinnedPosts = allPostsByDate
-	.values()
-	.filter((p) => p.data.pinned)
-	.take(MAX_PINNED_POSTS)
-	.toArray();
-
-// Notes, set to a max of 5
-const MAX_NOTES = 5;
-const allNotes = await getAllNotes();
-const latestNotes = allNotes
-	.sort(collectionDateSort)
-	.slice(0, MAX_NOTES) as CollectionEntry<"note">[];
+const posts = (await getAllPosts()).sort(collectionDateSort);
+const [latest, ...more] = posts;
+const categories = getUniqueCategoriesWithCount(posts);
+const preview = more.sort((a, b) => Number(b.data.pinned) - Number(a.data.pinned)).slice(0, 3);
+const notes = (await getAllNotes()).sort(collectionDateSort).slice(0, 2);
+const normalization = posts.find((post) => post.id === "2026-02-21-normalization");
 ---
 
 <PageLayout meta={{ title: "首页" }}>
-	<section class="relative min-h-[620px] sm:min-h-[640px]">
+	<section class="home-cover relative min-h-[620px] sm:min-h-[640px]">
 		<HeroCanvas />
 		<div class="relative" data-hero-text>
-			<h1 class="title mb-12">Yowakko Jay</h1>
-			<p class="mb-4">
-				郁二杰的博客。深耕 AI / 深度学习方向，关注大模型后训练、GRPO、归一化、多智能体工作流等话题。崇尚独立探索，注重基础，知其然也知其所以然。
-			</p>
-			<SocialList />
+			<h1 class="page-title">郁二杰的实验笔记</h1>
+			<p class="page-lead">我做大模型后训练，也研究智能体。在这里写下推导、实验和代码里遇到的难题。</p>
+			{latest && (
+				<a class="paper-rule latest" href={`/posts/${latest.id}/`}>
+					<span class="text-accent text-xs font-semibold">新文</span>
+					<strong class="text-[0.9375rem] leading-relaxed font-semibold tracking-tight sm:text-lg">{latest.data.title}</strong>
+					<span class="text-accent ms-auto text-lg" aria-hidden="true">↗</span>
+				</a>
+			)}
 		</div>
+		{normalization && (
+			<a class="terrain-link hover:text-accent absolute end-0 bottom-0 py-2 text-xs text-muted" href={`/posts/${normalization.id}/#1-为什么要归一化`}>
+				读懂梯度下降 <span aria-hidden="true" class="text-accent">↗</span>
+			</a>
+		)}
 	</section>
 	{categories.length > 0 && (
-		<section class="mt-12" aria-labelledby="topics-heading">
-			<h2 class="title text-xl" id="topics-heading"><a href="/categories/">按专题阅读</a></h2>
-			<ul class="mt-4 flex flex-wrap gap-x-6 gap-y-2">
+		<section aria-labelledby="topics-heading" class="home-topics">
+			<h2 class="entry-title" id="topics-heading"><a href="/categories/">按专题阅读</a></h2>
+			<ul class="mt-4 flex flex-wrap gap-x-7 gap-y-2">
 				{categories.map(([slug, count]) => (
-					<li><a class="cactus-link" href={`/categories/${slug}/`}>{getCategoryInfo(slug).name}</a><span class="text-muted ms-2 font-mono text-sm">{count}</span></li>
+					<li><a class="paper-link" href={`/categories/${slug}/`}>{getCategoryInfo(slug).name}<span class="text-accent font-mono text-xs">{count}</span></a></li>
 				))}
 			</ul>
 		</section>
 	)}
-	{
-		pinnedPosts.length > 0 && (
-			<section class="mt-16">
-				<h2 class="title mb-6 text-xl">置顶文章</h2>
-				<ul class="space-y-8" role="list">
-					{pinnedPosts.map((p) => (
-						<li>
-							<PostPreview post={p} withDesc />
-						</li>
-					))}
-				</ul>
-			</section>
-		)
-	}
-	<section class="mt-16">
-		<h2 class="title text-accent mb-6 text-xl"><a href="/posts/">最新文章</a></h2>
-		<ul class="space-y-8" role="list">
-			{
-				latestPosts.map((p) => (
-					<li>
-						<PostPreview post={p} withDesc />
-					</li>
-				))
-			}
-		</ul>
-	</section>
-	{
-		latestNotes.length > 0 && (
-			<section class="mt-16">
-				<h2 class="title text-accent mb-6 text-xl">
-					<a href="/notes/">短笔记</a>
-				</h2>
-				<NoteList notes={latestNotes} as="h3" />
-			</section>
-		)
-	}
+	{preview.length > 0 && (
+		<section class="mt-14">
+			<div class="paper-row mb-5">
+				<h2 class="entry-title">更多文章</h2>
+				<a class="paper-link" href="/posts/">文章归档 <span aria-hidden="true" class="text-accent">↗</span></a>
+			</div>
+			<ul class="paper-rule" role="list">
+				{preview.map(post => <li><PostPreview post={post} withDesc /></li>)}
+			</ul>
+		</section>
+	)}
+	{notes.length > 0 && (
+		<section class="mt-14">
+			<div class="paper-row mb-5">
+				<h2 class="entry-title">短笔记</h2>
+				<a class="paper-link" href="/notes/">全部笔记 <span aria-hidden="true" class="text-accent">↗</span></a>
+			</div>
+			<NoteList notes={notes} as="h3" />
+		</section>
+	)}
 </PageLayout>
+
+<style>
+	.latest {
+		display: flex;
+		align-items: baseline;
+		gap: 0.5rem;
+		margin-top: 1.25rem;
+		padding: 0.65rem 0;
+		max-width: 42rem;
+	}
+	.latest::before { width: 1.625rem; }
+	.latest span { flex-shrink: 0; }
+	.latest:hover { color: var(--color-accent); }
+	.home-topics { margin-top: 4.5rem; }
+	@media (width < 48rem) {
+		.home-topics { margin-top: clamp(4rem, 100svh - 46rem, 9rem); }
+		.home-cover :global(#hero-legend) { bottom: 0.5rem; }
+	}
+	@media (width < 23rem) {
+		.terrain-link { bottom: 1.55rem; }
+		.page-title { font-size: 2rem; }
+	}
+</style>

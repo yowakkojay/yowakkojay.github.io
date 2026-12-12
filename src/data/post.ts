@@ -1,4 +1,5 @@
 import { type CollectionEntry, getCollection } from "astro:content";
+import { notebookDate } from "@/utils/date";
 import { isPublished } from "@/utils/publication";
 
 /** filter out draft posts based on the environment */
@@ -16,11 +17,9 @@ export async function getTagMeta(tag: string): Promise<CollectionEntry<"tag"> | 
 	return tagEntries[0];
 }
 
-/** groups posts by year (based on option siteConfig.sortPostsByUpdatedDate), using the year as the key
- *  Note: This function doesn't filter draft posts, pass it the result of getAllPosts above to do so.
- */
+/** 按站点时区的发布年份分组，传入已过滤草稿的文章。 */
 export function groupPostsByYear(posts: CollectionEntry<"post">[]) {
-	return Object.groupBy(posts, (post) => post.data.publishDate.getFullYear().toString());
+	return Object.groupBy(posts, (post) => notebookDate(post.data.publishDate).slice(0, 4));
 }
 
 /** returns all tags created from posts (inc duplicate tags)

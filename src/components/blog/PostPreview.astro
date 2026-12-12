@@ -1,50 +1,48 @@
 ---
 import type { CollectionEntry } from "astro:content";
-import type { HTMLTag, Polymorphic } from "astro/types";
-import FormattedDate from "@/components/FormattedDate.astro";
 import { getCategoryInfo } from "@/data/categories";
+import { notebookDate } from "@/utils/date";
 
-type Props<Tag extends HTMLTag> = Polymorphic<{ as: Tag }> & {
+interface Props {
 	post: CollectionEntry<"post">;
 	withDesc?: boolean;
-};
-
-const { as: Tag = "div", post, withDesc = false } = Astro.props;
-const { category, tags } = post.data;
+	shortDate?: boolean;
+	as?: "h2" | "h3";
+}
+const { post, withDesc, shortDate, as: Heading = "h3" } = Astro.props;
+const { category, draft, title, description, publishDate, pinned } = post.data;
+const formatted = notebookDate(publishDate);
 ---
 
-{/* 三层信息层级：标题（最大最重）→ 摘要（常规字、muted）→ 元数据行（等宽小字、muted）。
-   分类与标签用前缀区分：分类无前缀、标签带 #，均链向各自聚合页。 */}
-<Tag class="text-lg font-semibold">
-	{post.data.draft && <span class="text-red-500">(Draft) </span>}
-	<a class="cactus-link" href={`/posts/${post.id}/`}>
-		{post.data.title}
-	</a>
-</Tag>
-{withDesc && <p class="text-muted mt-1 line-clamp-3">{post.data.description}</p>}
-<div class="text-muted mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-sm">
-	<FormattedDate date={post.data.publishDate} />
-	{
-		category && (
-			<a class="hover:text-accent -my-1 inline-block py-1" href={`/categories/${category}/`}>
-				<span class="sr-only">分类：</span>
-				{getCategoryInfo(category).name}
-			</a>
-		)
+<a class:list={["archive-entry", { compact: shortDate }]} href={`/posts/${post.id}/`}>
+	<time datetime={publishDate.toISOString()} class="text-muted font-mono text-[0.8125rem]">
+		{shortDate ? formatted.slice(5) : formatted}
+	</time>
+	<div>
+		<Heading class="entry-title">{draft && <span class="text-accent">草稿 · </span>}{title}</Heading>
+		{withDesc && <p class="text-muted mt-2 line-clamp-2 text-[0.9375rem] leading-7">{description}</p>}
+		{(category || pinned) && <div class="text-muted mt-1 text-[0.8125rem] leading-[1.375rem]">
+			{pinned && <span class="text-accent me-2">置顶</span>}{category && getCategoryInfo(category).name}
+		</div>}
+	</div>
+</a>
+
+<style>
+	.archive-entry {
+		display: grid;
+		grid-template-columns: 6.5rem minmax(0, 1fr);
+		gap: 0.5rem;
+		align-items: baseline;
+		padding-block: 1.125rem;
+		border-bottom: 1px solid var(--paper-line);
 	}
-	{
-		tags.length > 0 && (
-			<span>
-				{tags.map((tag: string, i: number) => (
-					<>
-						<a class="hover:text-accent -my-1 inline-block py-1 before:content-['#']" href={`/tags/${tag}/`}>
-							<span class="sr-only">标签：</span>
-							{tag}
-						</a>
-						{i < tags.length - 1 && " "}
-					</>
-				))}
-			</span>
-		)
+	.compact { grid-template-columns: 3.375rem minmax(0, 1fr); }
+	@media (width < 40rem) {
+		.archive-entry:not(.compact) { display: block; }
+		.archive-entry:not(.compact) time { display: block; margin-bottom: 0.375rem; }
 	}
-</div>
+	@media (width >= 48rem) {
+		.archive-entry { padding-block: 1.45rem; }
+		.compact { grid-template-columns: 5rem minmax(0, 1fr); }
+	}
+</style>

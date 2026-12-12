@@ -1,0 +1,17 @@
+---
+import { Icon } from "astro-icon/components";
+
+interface Props {
+	title: string;
+	rss?: string;
+}
+const { title, rss } = Astro.props;
+---
+
+<div class="paper-row">
+	<h1 class="page-title">{title}</h1>
+	{rss && <a class="paper-link" href={rss} aria-label={`订阅${title}`}>
+		<Icon aria-hidden="true" class="text-accent size-4" name="mdi:rss" />订阅
+	</a>}
+</div>
+<slot />

@@ -1,32 +1,25 @@
 ---
+import PageHeading from "@/components/PageHeading.astro";
 import { getAllPosts, getUniqueTagsWithCount } from "@/data/post";
 import PageLayout from "@/layouts/Base.astro";
 
-const allPosts = await getAllPosts();
-const allTags = getUniqueTagsWithCount(allPosts);
-
-const meta = {
-	description: "A list of all the topics I've written about in my posts",
-	title: "全部标签",
-};
+const tags = getUniqueTagsWithCount(await getAllPosts());
 ---
 
-<PageLayout meta={meta}>
-	<h1 class="title mb-6">全部标签</h1>
-	<ul class="space-y-4">
-		{
-			allTags.map(([tag, val]) => (
-				<li class="flex items-center gap-x-2">
-					<a
-						class="cactus-link -my-1 inline-block py-1"
-						href={`/tags/${tag}/`}
-						title={`View posts with the tag: ${tag}`}
-					>
-						&#35;{tag}
-					</a>
-					<span class="inline-block">- {val} 篇</span>
-				</li>
-			))
-		}
+<PageLayout meta={{ title: "标签索引", description: "按标签浏览文章" }}>
+	<PageHeading title="标签索引">
+		<div class="paper-row mt-4 mb-6">
+			<a class="paper-link" href="/posts/"><span class="text-accent" aria-hidden="true">←</span> 文章归档</a>
+			<span>{tags.length} 个标签</span>
+		</div>
+	</PageHeading>
+	<ul class="paper-rule grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
+		{tags.map(([tag, count]) => (
+			<li class="border-b border-[var(--paper-line)]">
+				<a class="hover:text-accent flex items-baseline justify-between gap-4 py-3.5" href={`/tags/${tag}/`}>
+					<span class="wrap-anywhere">#{tag}</span><span class="text-muted font-mono text-xs">{count}</span>
+				</a>
+			</li>
+		))}
 	</ul>
 </PageLayout>

@@ -3,6 +3,7 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/preflight.css" layer(base);
 @import "tailwindcss/utilities.css" layer(utilities);
+@import "./components/notebook.css" layer(components);
 
 /* tailwind to ignore satori generated og-image */
 @source not "../pages/og-image";
@@ -141,6 +142,29 @@
 		.site-body {
 			padding-block-end: var(--mobile-nav-clearance);
 		}
+		/* 只在上下导航覆盖的窄条里淡出正文，保留玻璃边缘的透光。 */
+		#main::before,
+		#main::after {
+			content: "";
+			position: fixed;
+			z-index: 20;
+			pointer-events: none;
+		}
+		#main::before {
+			inset: 0 0 auto;
+			height: calc(4.25rem + env(safe-area-inset-top, 0px));
+			background: linear-gradient(var(--color-global-bg), transparent);
+		}
+		#main::after {
+			inset: auto 0 0;
+			height: calc(var(--mobile-nav-clearance) + 1rem);
+			background: linear-gradient(
+				to top,
+				var(--color-global-bg),
+				color-mix(in srgb, var(--color-global-bg) 78%, transparent) 54%,
+				transparent
+			);
+		}
 	}
 
 	:target {
@@ -233,6 +257,26 @@ html.theme-transition #to-top-btn {
 /* KaTeX 颜色跟随正文/主题（暗色模式下也清晰） */
 .katex {
 	color: var(--color-global-text);
+}
+
+/* 局部背景跟着内容滚动，只在还有可横滑的内容时露出边缘阴影。 */
+[data-reading-body] .expressive-code pre,
+[data-reading-body] .katex-display {
+	--edge: color-mix(in srgb, var(--color-muted) 17%, transparent);
+	--sheet: var(--ec-codeBg, var(--color-global-bg));
+	background-image:
+		linear-gradient(to right, var(--sheet) 60%, transparent),
+		linear-gradient(to left, var(--sheet) 60%, transparent),
+		linear-gradient(to right, var(--edge), transparent),
+		linear-gradient(to left, var(--edge), transparent);
+	background-position: left, right, left, right;
+	background-size:
+		2rem 100%,
+		2rem 100%,
+		0.85rem 100%,
+		0.85rem 100%;
+	background-repeat: no-repeat;
+	background-attachment: local, local, scroll, scroll;
 }
 
 @media (prefers-reduced-motion: reduce) {

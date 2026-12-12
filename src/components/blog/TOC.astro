@@ -1,77 +1,97 @@
 ---
 import type { MarkdownHeading } from "astro";
+import { Icon } from "astro-icon/components";
 import { generateToc } from "@/utils/generateToc";
 import TOCHeading from "./TOCHeading.astro";
 
 interface Props {
 	headings: MarkdownHeading[];
 }
-
-const { headings } = Astro.props;
-
-const toc = generateToc(headings);
+const toc = generateToc(Astro.props.headings);
 ---
 
-<details open class="lg:sticky lg:top-28 lg:order-2 lg:-me-[min(8rem,max(0px,calc((100vw-66rem)/2)))] lg:basis-64" id="post-toc">
-	<summary class="title hover:marker:text-accent cursor-pointer text-lg">目录</summary>
-	{/* 桌面端 sticky 时限制高度并允许目录内部滚动，避免长目录被视口截断；
-	   overscroll-contain 防止目录滚到底后带动整页 */}
-	<nav class="ms-4 lg:max-h-[calc(100vh-13rem)] lg:w-full lg:overflow-y-auto lg:overscroll-contain">
-		<ol class="mt-4">
-			{toc.map((heading) => <TOCHeading heading={heading} />)}
-		</ol>
-	</nav>
-</details>
-
-{/* 首帧前同步折叠移动端目录：服务端渲染的 <details open> 在慢网下会先绘制展开态，
-   等模块脚本再折叠会造成整页上移的 CLS（Lighthouse 移动节流环境实测 0.21）。
-   inline 脚本在解析到此处时同步执行，早于首次绘制，无可见位移。 */}
+{toc.length > 0 && (
+	<>
+		<details open class="lg:sticky lg:top-28 lg:order-2 lg:-me-[min(8rem,max(0px,calc((100vw-66rem)/2)))] lg:w-64 lg:shrink-0" id="post-toc" data-pagefind-ignore>
+			<summary class="text-accent-2 hover:text-accent flex cursor-pointer items-center gap-2.5 text-[0.9375rem] font-medium lg:text-lg">
+				<Icon name="mdi:format-list-bulleted" class="text-accent size-[1.125rem]" aria-hidden="true" />
+				目录
+				<span class="text-muted truncate text-[0.8125rem] font-normal lg:hidden">{toc[0]?.text}</span>
+				<Icon class="ms-auto size-5 shrink-0" name="mdi:chevron-down" aria-hidden="true" />
+			</summary>
+			<nav id="article-outline" aria-label="文章目录" class="text-muted mt-3 text-sm lg:max-h-[calc(100dvh-13rem)] lg:overflow-y-auto lg:overscroll-contain">
+				<ol>{toc.map((heading) => <TOCHeading heading={heading} />)}</ol>
+			</nav>
+		</details>
+		<button type="button" hidden id="toc-trigger" aria-haspopup="dialog" aria-controls="toc-sheet" aria-label="打开文章目录">
+			<Icon name="mdi:format-list-bulleted" class="text-accent size-5 shrink-0" aria-hidden="true" />
+			目录 <span class="truncate text-muted text-sm font-normal"></span>
+		</button>
+		<dialog id="toc-sheet" aria-label="文章目录" class="bg-global-bg text-global-text fixed m-auto w-[min(92vw,32rem)] rounded-2xl p-5 shadow-xl">
+			<div class="flex items-center justify-between">
+				<strong class="font-notebook text-xl">目录</strong>
+				<form method="dialog"><button class="flex size-10 cursor-pointer items-center justify-center" aria-label="关闭目录" autofocus><Icon name="mdi:close" class="size-5" /></button></form>
+			</div>
+		</dialog>
+	</>
+)}
 <script is:inline>
 	if (window.matchMedia("(width < 64rem)").matches) {
 		document.getElementById("post-toc")?.removeAttribute("open");
 	}
 </script>
 
+<style>
+	summary::-webkit-details-marker { display: none; }
+	#article-outline :global(a[aria-current]) { color: var(--color-accent); font-weight: 650; }
+	#article-outline > ol > :global(li) { margin-bottom: 0.5rem; }
+	#toc-trigger:not([hidden]) {
+		display: flex;
+		min-width: 0;
+		align-items: center;
+		gap: 0.5rem;
+		font-size: 0.9375rem;
+		font-weight: 600;
+		height: 2.75rem;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	#toc-trigger span { max-width: 40vw; }
+	:global(html:has(#toc-sheet[open])) { overflow: hidden; }
+	@media (48rem <= width < 64rem) {
+		#toc-trigger span { display: none; }
+	}
+	#toc-sheet::backdrop { background: rgb(0 0 0 / 38%); }
+	#toc-sheet #article-outline {
+		max-height: min(62dvh, 100dvh - 8rem);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+	#toc-sheet :global(a) { padding-block: 0.65rem; }
+	#toc-sheet :global(li:has(> ol)) { position: relative; }
+	#toc-sheet :global(li:has(> button) > a) { padding-right: 2.75rem; }
+	#toc-sheet :global(button[aria-expanded]) {
+		position: absolute;
+		top: 0;
+		right: 0;
+		width: 2.75rem;
+		height: 2.75rem;
+		cursor: pointer;
+		font-size: 1.25rem;
+	}
+	#toc-sheet :global(button[aria-expanded="false"] + ol) { display: none; }
+	#toc-sheet :global(button[aria-expanded="true"]) { transform: rotate(180deg); }
+</style>
+
 <script>
-	// astro:page-load 在首次加载和 ClientRouter 每次页面切换后都会触发，
-	// 保证客户端导航进入文章页时也能正确折叠与重新绑定 scroll-spy
-	let tocObserver: IntersectionObserver | null = null;
+	import { bindOutline } from "@/utils/reading";
+	let cleanup: (() => void) | undefined;
 	document.addEventListener("astro:page-load", () => {
-		// 清理上一篇文章页的观察器，避免 ClientRouter 导航后累积
-		tocObserver?.disconnect();
-		tocObserver = null;
-
-		const tocEl = document.getElementById("post-toc");
-		if (!tocEl) return;
-		// 移动端默认折叠目录，避免长目录把正文顶出首屏；桌面端保持展开
-		if (window.matchMedia("(width < 64rem)").matches) {
-			tocEl.removeAttribute("open");
-		}
-
-		// scroll-spy：高亮当前阅读位置对应的目录项
-		const links = Array.from(tocEl.querySelectorAll<HTMLAnchorElement>('nav a[href^="#"]'));
-		const bySlug = new Map(links.map((l) => [decodeURIComponent(l.hash.slice(1)), l]));
-		const headings = document.querySelectorAll(".prose h2[id], .prose h3[id], .prose h4[id]");
-		let activeSlug: string | null = null;
-		const setActive = (slug: string) => {
-			if (slug === activeSlug) return;
-			activeSlug = slug;
-			for (const [s, link] of bySlug) {
-				const on = s === slug;
-				link.classList.toggle("is-toc-active", on);
-				if (on) link.setAttribute("aria-current", "true");
-				else link.removeAttribute("aria-current");
-			}
-		};
-		// 标题进入视口上部 30% 区域时视为当前节
-		tocObserver = new IntersectionObserver(
-			(entries) => {
-				for (const entry of entries) {
-					if (entry.isIntersecting) setActive(entry.target.id);
-				}
-			},
-			{ rootMargin: "0px 0px -70% 0px" },
-		);
-		headings.forEach((h) => tocObserver!.observe(h));
+		cleanup?.();
+		cleanup = bindOutline();
+	});
+	document.addEventListener("astro:before-swap", () => {
+		cleanup?.();
+		cleanup = undefined;
 	});
 </script>

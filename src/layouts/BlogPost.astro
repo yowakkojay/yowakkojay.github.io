@@ -1,20 +1,23 @@
 ---
 import { type CollectionEntry, render } from "astro:content";
-
 import Masthead from "@/components/blog/Masthead.astro";
 import TOC from "@/components/blog/TOC.astro";
 import WebMentions from "@/components/blog/webmentions/index.astro";
 import Giscus from "@/components/Giscus.astro";
+import ImageLightbox from "@/components/ImageLightbox.astro";
 
 import BaseLayout from "./Base.astro";
 
 interface Props {
 	post: CollectionEntry<"post">;
+	nextInTopic: CollectionEntry<"post"> | null;
 	newerPost?: CollectionEntry<"post"> | null;
 	olderPost?: CollectionEntry<"post"> | null;
 }
 
-const { post, newerPost = null, olderPost = null } = Astro.props;
+const { post, nextInTopic } = Astro.props;
+const newerPost = Astro.props.newerPost?.id === nextInTopic?.id ? null : Astro.props.newerPost;
+const olderPost = Astro.props.olderPost?.id === nextInTopic?.id ? null : Astro.props.olderPost;
 const { ogImage, title, description, updatedDate, publishDate } = post.data;
 const socialImage = ogImage ?? `/og-image/${post.id}.png`;
 const articleDate = publishDate.toISOString();
@@ -33,32 +36,46 @@ const readingTime = `约 ${remarkPluginFrontmatter.readingTimeMinutes as number}
 >
 	<article class="grow break-words" data-pagefind-body>
 		<div id="reading-progress" class="bg-accent pointer-events-none fixed start-0 top-0 z-50 h-0.5 w-full"></div>
-		<div id="blog-hero" class="mb-12"><Masthead content={post} readingTime={readingTime} /></div>
-		<div class="flex flex-col gap-10 lg:flex-row lg:items-start lg:justify-between">
+		<div id="blog-hero" class="mb-6">
+			<Masthead content={post} readingTime={readingTime} chapters={headings.filter(h => h.depth === 2).length} />
+		</div>
+		<div class="flex flex-col gap-6 lg:gap-10 lg:flex-row lg:items-start lg:justify-between">
 			{!!headings.length && <TOC headings={headings} />}
-			<div
-				class="prose prose-headings:font-semibold prose-headings:text-accent-2 prose-headings:before:absolute prose-headings:before:-ms-4 prose-headings:before:text-muted prose-headings:hover:before:text-accent sm:prose-headings:before:content-['#'] sm:prose-th:before:content-none"
-			>
+			<div class="min-w-0 w-full max-w-[65ch]">
+				<div class="prose prose-headings:font-semibold prose-headings:text-accent-2" data-reading-body>
 					<slot />
+				</div>
+				{post.data.tags.length > 0 && (
+					<ul class="text-muted mt-10 flex flex-wrap gap-x-4 gap-y-2 font-mono text-sm" aria-label="文章标签">
+						{post.data.tags.map((tag) => (
+							<li><a class="hover:text-accent inline-block py-1" data-pagefind-filter={`tag:${tag}`} href={`/tags/${tag}/`}>#{tag}</a></li>
+						))}
+					</ul>
+				)}
+				{nextInTopic && (
+					<a class="paper-rule mt-8 block pt-5" data-pagefind-ignore href={`/posts/${nextInTopic.id}/`}>
+						<span class="text-muted text-sm">同专题下一篇 <span class="text-accent" aria-hidden="true">→</span></span>
+						<span class="entry-title mt-1 block">{nextInTopic.data.title}</span>
+					</a>
+				)}
+				<div class="prose">
 					<WebMentions />
 					<Giscus />
+				</div>
 			</div>
 		</div>
 		{
-			/* 上一篇/下一篇：列表位置更靠上的为"上一篇"（更新），靠下的为"下一篇"（更早） */
 			(newerPost || olderPost) && (
-				<nav class="border-muted/25 mt-16 grid gap-6 border-t pt-8 sm:grid-cols-2" aria-label="文章导航">
-					{newerPost ? (
+				<nav class="border-muted/25 mt-16 grid gap-6 border-t pt-8 sm:grid-cols-2" aria-label="按发布时间浏览" data-pagefind-ignore>
+					{newerPost && (
 						<a class="group" href={`/posts/${newerPost.id}/`}>
-							<span class="text-muted font-mono text-sm">← 上一篇</span>
+							<span class="text-muted block text-sm">← 更新的文章</span>
 							<span class="cactus-link mt-1 inline-block font-semibold">{newerPost.data.title}</span>
 						</a>
-					) : (
-						<span />
 					)}
 					{olderPost && (
 						<a class="group text-end sm:col-start-2" href={`/posts/${olderPost.id}/`}>
-							<span class="text-muted font-mono text-sm">下一篇 →</span>
+							<span class="text-muted block text-sm">更早的文章 →</span>
 							<span class="cactus-link mt-1 inline-block font-semibold">{olderPost.data.title}</span>
 						</a>
 					)}
@@ -66,32 +83,7 @@ const readingTime = `约 ${remarkPluginFrontmatter.readingTimeMinutes as number}
 			)
 		}
 	</article>
-	<!-- 图片灯箱：点击正文图片放大查看；滚轮缩放、拖拽平移、双击复位，点击图片外 / X / ESC 关闭 -->
-	<dialog
-		aria-label="图片预览"
-		class="fixed inset-0 m-0 h-full max-h-none w-full max-w-none cursor-zoom-out items-center justify-center border-0 bg-transparent p-4"
-		id="lightbox"
-	>
-		<button
-			aria-label="关闭大图"
-			class="absolute end-[max(1rem,env(safe-area-inset-right,0px))] top-[max(1rem,env(safe-area-inset-top,0px))] cursor-pointer rounded-full bg-white/10 p-2 text-white hover:bg-white/25"
-			id="lightbox-close"
-			type="button"
-		>
-			<svg
-				aria-hidden="true"
-				class="h-6 w-6"
-				fill="none"
-				stroke="currentColor"
-				stroke-linecap="round"
-				stroke-width="2"
-				viewBox="0 0 24 24"
-			>
-				<path d="M6 6l12 12M18 6L6 18" />
-			</svg>
-		</button>
-		<img alt="" class="max-h-[90vh] max-w-full cursor-default object-contain" id="lightbox-img" />
-	</dialog>
+	<ImageLightbox />
 	<button
 		class="hover:border-link pointer-events-none fixed end-[max(var(--site-gutter),env(safe-area-inset-right,0px))] bottom-[var(--mobile-nav-clearance,2rem)] z-90 flex h-10 w-10 translate-y-28 cursor-pointer items-center justify-center rounded-full border-2 border-transparent bg-zinc-200 text-3xl opacity-0 transition-all transition-discrete duration-300 data-[show=true]:pointer-events-auto data-[show=true]:translate-y-0 data-[show=true]:opacity-100 sm:h-12 sm:w-12 dark:bg-zinc-700"
 		data-show="false"
@@ -130,28 +122,20 @@ const readingTime = `约 ${remarkPluginFrontmatter.readingTimeMinutes as number}
 			to { transform: scaleX(1); }
 		}
 	}
-
-	#lightbox[open] {
-		display: flex;
-		overflow: hidden;
-	}
-	#lightbox::backdrop {
-		background: rgb(0 0 0 / 80%);
-	}
-	#lightbox img {
-		/* 拖拽平移 / 双指捏合由 JS 接管，禁止浏览器的选中与默认触摸手势 */
-		user-select: none;
-		touch-action: none;
-	}
 </style>
 
 <script>
+	import { bindReadingPosition } from "@/utils/reading";
+
+	let leave: (() => void) | undefined;
+	document.addEventListener("astro:before-swap", () => {
+		leave?.();
+		leave = undefined;
+	});
 	// ClientRouter 下模块脚本只执行一次，因此初始化逻辑改为响应 astro:page-load，
 	// 每次进入文章页重新绑定；并在重新绑定前清理上一页的 document 级监听器，避免累积。
 	let headerObserver: IntersectionObserver | null = null;
 	let onScroll: (() => void) | null = null;
-	let cleanupLightbox: (() => void) | null = null;
-	document.addEventListener("astro:before-swap", () => cleanupLightbox?.());
 
 	document.addEventListener("astro:page-load", () => {
 		// 清理上一篇文章页注册的 document 级监听器与观察器
@@ -159,16 +143,13 @@ const readingTime = `约 ${remarkPluginFrontmatter.readingTimeMinutes as number}
 		if (onScroll) document.removeEventListener("scroll", onScroll);
 		headerObserver = null;
 		onScroll = null;
-		cleanupLightbox = null;
 
 		const scrollBtn = document.getElementById("to-top-btn") as HTMLButtonElement;
 		const targetHeader = document.getElementById("blog-hero") as HTMLDivElement;
 		const progressBar = document.getElementById("reading-progress") as HTMLDivElement;
-		const lightbox = document.getElementById("lightbox") as HTMLDialogElement;
-		const lightboxImg = document.getElementById("lightbox-img") as HTMLImageElement;
-		// 非文章页没有这些元素，直接跳过
-		if (!scrollBtn || !targetHeader || !progressBar || !lightbox || !lightboxImg) return;
+		if (!scrollBtn || !targetHeader || !progressBar) return;
 
+		leave = bindReadingPosition();
 		function callback(entries: IntersectionObserverEntry[]) {
 			entries.forEach((entry) => {
 				// only show the scroll to top button when the heading is out of view
@@ -197,174 +178,5 @@ const readingTime = `约 ${remarkPluginFrontmatter.readingTimeMinutes as number}
 			document.addEventListener("scroll", onScroll, { passive: true });
 			onScroll();
 		}
-
-		// 图片灯箱：点击正文图片放大，点击图片外 / X / ESC 关闭；
-		// 打开后支持滚轮缩放（以光标为中心）、拖拽平移、双击切换放大/复位，移动端支持双指捏合
-		let scale = 1;
-		let tx = 0;
-		let ty = 0;
-		const MIN_SCALE = 0.5;
-		const MAX_SCALE = 8;
-
-		function applyTransform() {
-			// 用户交互驱动的缩放要即时响应，关掉 CSS 的入场过渡
-			lightboxImg.style.transition = "none";
-			lightboxImg.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
-			lightboxImg.style.cursor = scale > 1 ? "grab" : "";
-		}
-
-		function resetZoom() {
-			scale = 1;
-			tx = 0;
-			ty = 0;
-			// 清掉内联样式，交还给 CSS 的入场过渡
-			lightboxImg.style.transition = "";
-			lightboxImg.style.transform = "";
-			lightboxImg.style.cursor = "";
-		}
-
-		function zoomAt(clientX: number, clientY: number, nextScale: number) {
-			nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, nextScale));
-			// 接近原始尺寸时吸附复位，避免浮点误差导致回不去
-			if (Math.abs(nextScale - 1) < 0.05) nextScale = 1;
-			// 光标相对图片中心的位置（getBoundingClientRect 已包含当前 transform）
-			const rect = lightboxImg.getBoundingClientRect();
-			const px = clientX - (rect.left + rect.width / 2);
-			const py = clientY - (rect.top + rect.height / 2);
-			// transform-origin 是图片中心，反推平移量让缩放锚定光标
-			const ratio = nextScale / scale;
-			tx += (1 - ratio) * px;
-			ty += (1 - ratio) * py;
-			scale = nextScale;
-			applyTransform();
-		}
-
-		let opener: HTMLImageElement | null = null;
-		let previousOverflow = "";
-		function restoreLightbox() {
-			document.body.style.overflow = previousOverflow;
-			resetZoom();
-			activePointers.clear();
-			dragStart = null;
-			pinchAnchor = null;
-			lastMid = null;
-			opener?.focus({ preventScroll: true });
-		}
-		function closeLightbox() {
-			if (lightbox.open) lightbox.close();
-		}
-		lightbox.addEventListener("close", restoreLightbox);
-		cleanupLightbox = () => {
-			if (!lightbox.open) return;
-			lightbox.removeEventListener("close", restoreLightbox);
-			lightbox.close();
-			restoreLightbox();
-		};
-		document.querySelectorAll<HTMLImageElement>(".prose img").forEach((img) => {
-			if (img.closest("a")) return; // 跳过链接里的图（如 wandb 徽章），保留跳转行为
-			img.style.cursor = "zoom-in";
-			img.tabIndex = 0;
-			img.setAttribute("role", "button");
-			img.setAttribute("aria-haspopup", "dialog");
-			img.setAttribute("aria-label", `放大查看：${img.alt || "文章图片"}`);
-			img.addEventListener("keydown", (e) => {
-				if (e.key !== "Enter" && e.key !== " ") return;
-				e.preventDefault();
-				img.click();
-			});
-			img.addEventListener("click", () => {
-				if (lightbox.open) return;
-				resetZoom();
-				opener = img;
-				lightboxImg.src = img.currentSrc || img.src;
-				lightboxImg.alt = img.alt;
-				previousOverflow = document.body.style.overflow;
-				lightbox.showModal();
-				document.body.style.overflow = "hidden";
-				document.getElementById("lightbox-close")?.focus();
-			});
-		});
-		// X 按钮也在遮罩内，点击图片之外的任何位置都会触发关闭
-		lightbox.addEventListener("click", (e) => {
-			if (e.target !== lightboxImg) closeLightbox();
-		});
-
-		// 滚轮缩放（光标在遮罩任意位置都生效）
-		lightbox.addEventListener(
-			"wheel",
-			(e) => {
-				if (!lightbox.open) return;
-				e.preventDefault();
-				zoomAt(e.clientX, e.clientY, scale * (e.deltaY < 0 ? 1.2 : 1 / 1.2));
-			},
-			{ passive: false },
-		);
-
-		// 双击在放大 2.5 倍和复位之间切换
-		lightboxImg.addEventListener("dblclick", (e) => {
-			e.preventDefault();
-			if (scale > 1) resetZoom();
-			else zoomAt(e.clientX, e.clientY, 2.5);
-		});
-
-		// 拖拽平移 + 双指捏合缩放（统一走 Pointer Events）
-		const activePointers = new Map<number, { x: number; y: number }>();
-		let dragStart: { x: number; y: number; tx: number; ty: number } | null = null;
-		let pinchAnchor: { dist: number; scale: number } | null = null;
-		let lastMid: { x: number; y: number } | null = null;
-
-		lightboxImg.addEventListener("dragstart", (e) => e.preventDefault());
-		lightboxImg.addEventListener("pointerdown", (e) => {
-			lightboxImg.setPointerCapture(e.pointerId);
-			activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-			if (activePointers.size === 1) {
-				dragStart = { x: e.clientX, y: e.clientY, tx, ty };
-				pinchAnchor = null;
-				lastMid = null;
-			} else if (activePointers.size === 2) {
-				const points = [...activePointers.values()];
-				const a = points[0]!;
-				const b = points[1]!;
-				pinchAnchor = { dist: Math.hypot(a.x - b.x, a.y - b.y), scale };
-				lastMid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-				dragStart = null;
-			}
-		});
-		lightboxImg.addEventListener("pointermove", (e) => {
-			if (!activePointers.has(e.pointerId)) return;
-			activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-			if (pinchAnchor && lastMid && activePointers.size === 2) {
-				// 双指：先跟随中点平移，再按间距比例以中点为中心缩放
-				const points = [...activePointers.values()];
-				const a = points[0]!;
-				const b = points[1]!;
-				const dist = Math.hypot(a.x - b.x, a.y - b.y);
-				const midX = (a.x + b.x) / 2;
-				const midY = (a.y + b.y) / 2;
-				tx += midX - lastMid.x;
-				ty += midY - lastMid.y;
-				lastMid = { x: midX, y: midY };
-				applyTransform();
-				zoomAt(midX, midY, pinchAnchor.scale * (dist / pinchAnchor.dist));
-			} else if (dragStart && scale > 1) {
-				tx = dragStart.tx + (e.clientX - dragStart.x);
-				ty = dragStart.ty + (e.clientY - dragStart.y);
-				applyTransform();
-			}
-		});
-		function endPointer(e: PointerEvent) {
-			activePointers.delete(e.pointerId);
-			pinchAnchor = null;
-			lastMid = null;
-			if (activePointers.size === 0) {
-				dragStart = null;
-			} else if (activePointers.size === 1) {
-				// 双指抬起其一后回到单指拖动，以当前位置重新起算，避免跳动
-				const p = [...activePointers.values()][0]!;
-				dragStart = { x: p.x, y: p.y, tx, ty };
-			}
-		}
-		lightboxImg.addEventListener("pointerup", endPointer);
-		lightboxImg.addEventListener("pointercancel", endPointer);
 	});
 </script>

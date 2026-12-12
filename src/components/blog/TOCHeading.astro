@@ -10,26 +10,11 @@ const {
 } = Astro.props;
 ---
 
-<li class={`${depth > 2 ? "ms-2" : ""}`}>
-	<a
-		class={`line-clamp-2 text-muted hover:text-accent ${depth <= 2 ? "mt-3" : "mt-2 text-xs"}`}
-		href={`#${slug}`}><span aria-hidden="true" class="me-0.5">#</span>{text}</a
-	>
-	{
-		!!children.length && (
-			<ol>
-				{children.map((subheading) => (
-					<Astro.self heading={subheading} />
-				))}
-			</ol>
-		)
-	}
+<li>
+	<a class:list={["block py-1.5 text-pretty hover:text-accent", depth === 2 ? "font-medium" : "text-[0.8125rem] leading-5"]} href={`#${slug}`}>{text}</a>
+	{children.length > 0 && (
+		<ol class="border-s border-[var(--paper-line)] ps-3">
+			{children.map((subheading) => <Astro.self heading={subheading} />)}
+		</ol>
+	)}
 </li>
-
-<style>
-	/* scroll-spy 当前节：accent 色 + 加粗（压过链接默认的 text-muted） */
-	a.is-toc-active {
-		color: var(--color-accent);
-		font-weight: 600;
-	}
-</style>

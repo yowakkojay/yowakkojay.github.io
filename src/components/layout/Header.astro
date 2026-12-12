@@ -388,6 +388,7 @@ import { menuLinks, siteConfig } from "@/site.config";
 				inset 0 -3px 2px -2px rgb(255 255 255 / 36%);
 		}
 		.glass-header {
+			--glass-underlay: color-mix(in srgb, var(--color-global-bg) 76%, transparent);
 			top: calc(0.5rem + env(safe-area-inset-top, 0px));
 			min-height: 3.25rem;
 			margin-bottom: 2.5rem;
@@ -405,7 +406,7 @@ import { menuLinks, siteConfig } from "@/site.config";
 			--chip-lift-blur: 0.9px;
 			--glass-underlay: color-mix(
 				in srgb,
-				var(--color-global-bg) min(24%, calc((var(--glass-strength) - 2) * 4%)),
+				var(--color-global-bg) min(68%, calc(42% + var(--glass-strength) * 2%)),
 				transparent
 			);
 			position: fixed;
@@ -490,61 +491,8 @@ import { menuLinks, siteConfig } from "@/site.config";
 
 <script>
 	import type { TransitionBeforePreparationEvent, TransitionBeforeSwapEvent } from "astro:transitions/client";
+	import { type Gesture, chipPoseProperties, copyGlassPose, getDragBox, getDragDirection, measureLink } from "@/utils/glassNavigation";
 	import { getTabSwap, prepareTabPages } from "@/utils/tabPages";
-
-	type LinkGeometry = ReturnType<typeof measureLink>;
-	type Gesture = {
-		pointerId: number;
-		startX: number;
-		startY: number;
-		navLeft: number;
-		links: LinkGeometry[];
-		grabRatio: number;
-		clientX: number;
-		clientY: number;
-		lastMoveTime: number;
-		velocity: number;
-		dragging: boolean;
-	};
-
-	function measureLink(link: HTMLAnchorElement) {
-		const x = link.offsetLeft;
-		const width = link.offsetWidth;
-		return { link, x, y: link.offsetTop, width, height: link.offsetHeight, center: x + width / 2 };
-	}
-
-	function getDragDirection(gesture: Gesture, clientX: number, clientY: number) {
-		const horizontal = Math.abs(clientX - gesture.startX);
-		const vertical = Math.abs(clientY - gesture.startY);
-		if (Math.max(horizontal, vertical) < 6) return null;
-		return horizontal > vertical ? "horizontal" : "vertical";
-	}
-
-	function getDragBox(gesture: Gesture, clientX: number) {
-		const { links, navLeft, grabRatio } = gesture;
-		const first = links[0];
-		const last = links.at(-1);
-		if (!first || !last) return null;
-
-		const pointer = clientX - navLeft;
-		let before = first;
-		let after = first;
-		for (const item of links) {
-			after = item;
-			if (pointer <= item.center) break;
-			before = item;
-		}
-
-		const span = after.center - before.center;
-		const mix = span > 0 ? (pointer - before.center) / span : 0;
-		const width = before.width + (after.width - before.width) * mix;
-		const height = before.height + (after.height - before.height) * mix;
-		const left = pointer - grabRatio * width;
-		const x = Math.max(first.x, Math.min(left, last.x + last.width - width));
-		return { x, y: first.y, width, height, overshoot: left - x };
-	}
-
-	const chipPoseProperties = ["width", "height", "translate", "scale", "transform", "opacity", "box-shadow", "filter"];
 
 	class GlassNavigation extends HTMLElement {
 		#controller: AbortController | undefined;
@@ -968,24 +916,11 @@ import { menuLinks, siteConfig } from "@/site.config";
 						return;
 					}
 				}
-				nextHeader.toggleAttribute("data-warp", header.hasAttribute("data-warp"));
-				for (const [selector, source] of [
-					[":scope > .glass-tint", headerTint],
-					[".glass-nav > .glass-tint", navTint],
-				] as const) {
-					const nextTint = nextHeader.querySelector<HTMLElement>(selector);
-					for (const property of ["--glass-x", "--light-angle"]) {
-						nextTint?.style.setProperty(property, source.style.getPropertyValue(property));
-					}
-				}
-				const nextIndicator = nextHeader.querySelector<HTMLElement>(".glass-indicator");
-				if (reducedMotion.matches || !this.hasAttribute("data-ready") || !nextIndicator) return;
-				// 松手后会先在旧页面回弹，换页时读到的是实际画出来的形状。
-				const renderedChip = getComputedStyle(indicator);
-				nextIndicator.style.transition = "none";
-				for (const property of chipPoseProperties) {
-					nextIndicator.style.setProperty(property, renderedChip.getPropertyValue(property));
-				}
+				copyGlassPose({
+					nextHeader, header, headerTint, navTint, indicator,
+					reducedMotion: reducedMotion.matches,
+					ready: this.hasAttribute("data-ready"),
+				});
 			}, { signal });
 			document.addEventListener("astro:page-load", () => {
 				// 保险：若组件在客户端导航中被保留（未重建），aria-current 已更新但引用过期，滑到新的当前项。

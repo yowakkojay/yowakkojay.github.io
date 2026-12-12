@@ -1,30 +1,78 @@
 ---
+import PageHeading from "@/components/PageHeading.astro";
 import SocialList from "@/components/SocialList.astro";
+import { getAllNotes } from "@/data/note";
+import { getAllPosts } from "@/data/post";
 import PageLayout from "@/layouts/Base.astro";
+import { collectionDateSort, notebookDate } from "@/utils/date";
 
-const meta = {
-	description: "关于 Yowakko Jay",
-	title: "关于",
-};
+const posts = (await getAllPosts()).sort(collectionDateSort);
+const notes = await getAllNotes();
+const work = [
+	{
+		id: "2026-12-12-kaggle-arc-agi-3",
+		date: "2026.09",
+		title: "ARC Prize 2026 · Kaggle 铜牌",
+		summary: "和队友一起做了一个自己摸索游戏规则的智能体。私榜第 264 名，共 4,923 支队伍。",
+	},
+	{
+		id: "2026-12-10-qoder-yinxiang-workshop",
+		date: "2026.11",
+		title: "印像工坊 · Qoder 高校创造力大赛",
+		summary: "和两位队友用 Qoder 做了一个从照片生成 3D 打印立牌的小工具，还拿到了分享传播奖。",
+	},
+]
+	.filter((item) => notes.some((note) => note.id === item.id))
+	.reverse();
 ---
 
-<PageLayout meta={meta}>
-	<h1 class="title mb-12">关于</h1>
-	<div class="prose prose-cactus max-w-none">
-		<p>
-			我是 <strong>Yowakko Jay</strong>（郁二杰），深耕 AI / 深度学习方向，关注大模型后训练、GRPO、归一化、多智能体工作流等话题。这里是我记录学习与实践的地方。
-		</p>
-		<p>崇尚独立探索，注重基础，知其然也知其所以然。</p>
+<PageLayout meta={{ title: "关于", description: "郁二杰的研究兴趣、实践项目与联系方式。" }}>
+	<PageHeading title="关于我" />
+	<p class="page-lead">我是郁二杰，网上常用 Yowakko Jay 这个名字。我关注大模型后训练、归一化和多智能体工作流。遇到想不明白的地方，我喜欢从公式推一遍，再写代码看看会发生什么。</p>
+	{posts.length > 0 && (
+		<section class="paper-rule">
+			<h2>最近在写</h2>
+			<ul>{posts.slice(0, 2).map(post => (
+				<li>
+					<a href={`/posts/${post.id}/`}>
+						<time class="label" datetime={post.data.publishDate.toISOString()}>{notebookDate(post.data.publishDate)}</time>
+						<span class="entry-title">{post.data.title}</span>
+					</a>
+				</li>
+			))}</ul>
+		</section>
+	)}
+	{work.length > 0 && (
+		<section class="paper-rule">
+			<h2>项目与比赛</h2>
+			<ul>{work.map(item => (
+				<li>
+					<a href={`/notes/${item.id}/`}>
+						<span class="label">{item.date}</span>
+						<div>
+							<h3 class="entry-title">{item.title} <span aria-hidden="true" class="text-accent text-sm">↗</span></h3>
+							<p class="text-muted mt-2 text-[0.9375rem] leading-7">{item.summary}</p>
+						</div>
+					</a>
+				</li>
+			))}</ul>
+		</section>
+	)}
+	<section class="paper-rule">
 		<h2>联系方式</h2>
-		<ul class="list-inside list-disc" role="list">
-			<li>GitHub：<a class="cactus-link inline-block" href="https://github.com/yowakkojay" rel="noreferrer" target="_blank">@yowakkojay</a></li>
-			<li>邮箱：<a class="cactus-link inline-block" href="mailto:yuwanjie@mail.ustc.edu.cn">yuwanjie@mail.ustc.edu.cn</a></li>
-			<li>
-				百度 AI Studio：<a class="cactus-link inline-block" href="https://aistudio.baidu.com/personalcenter/thirdview/2845794" rel="noreferrer" target="_blank">个人主页</a>
-			</li>
-		</ul>
-	</div>
-	<div class="mt-8">
 		<SocialList />
-	</div>
+	</section>
 </PageLayout>
+
+<style>
+	section { margin-top: 2.5rem; padding-top: 1.5rem; }
+	h2 { font: 700 1.5rem/1.4 var(--font-notebook); color: var(--color-accent-2); }
+	li { margin-top: 1.5rem; }
+	a { display: grid; gap: 0.4rem; align-items: baseline; }
+	.label { font: 0.8125rem/1.6 var(--font-mono); color: var(--color-muted); }
+	@media (width >= 48rem) {
+		section { display: grid; grid-template-columns: 22% 1fr; }
+		li:first-child { margin-top: 0; }
+		a { grid-template-columns: 6.5rem 1fr; }
+	}
+</style>

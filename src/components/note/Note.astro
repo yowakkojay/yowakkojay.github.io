@@ -1,6 +1,7 @@
 ---
 import { type CollectionEntry, render } from "astro:content";
-import FormattedDate from "@/components/FormattedDate.astro";
+import ImageLightbox from "@/components/ImageLightbox.astro";
+import { notebookDate } from "@/utils/date";
 
 interface Props {
 	note: CollectionEntry<"note">;
@@ -8,22 +9,19 @@ interface Props {
 
 const { note } = Astro.props;
 const { Content } = await render(note);
+const { title, publishDate } = note.data;
 ---
 
-<article data-pagefind-body>
-	<h1 class="title">{note.data.title}</h1>
-	<FormattedDate
-		class="text-muted font-mono font-semibold"
-		dateTimeOptions={{
-			hour: "2-digit",
-			minute: "2-digit",
-			year: "2-digit",
-			month: "2-digit",
-			day: "2-digit",
-		}}
-		date={note.data.publishDate}
-	/>
-	<div class="prose prose-sm prose-cactus mt-4 max-w-none [&>p:last-of-type]:mb-0">
-		<Content />
+<article class="mx-auto max-w-[45rem]" data-pagefind-body>
+	<div class="paper-row">
+		<a class="paper-link" href="/notes/"><span aria-hidden="true" class="text-accent">←</span> 短笔记</a>
+		<time class="font-mono text-xs" datetime={publishDate.toISOString()}>{notebookDate(publishDate)}</time>
+	</div>
+	<h1 class="story-title mt-4 mb-5">{title}</h1>
+	<div class="paper-rule">
+		<div class="prose prose-cactus max-w-none pt-5 leading-[1.82] [&>p]:my-4 [&>p:first-child]:mt-0 [&_img]:my-0" data-note-body>
+			<Content />
+		</div>
 	</div>
 </article>
+<ImageLightbox />

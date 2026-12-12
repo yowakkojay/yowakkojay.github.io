@@ -1,29 +1,15 @@
 ---
-import type { PaginationLink } from "@/types";
+import type { Page } from "astro";
 
 interface Props {
-	nextUrl?: PaginationLink;
-	prevUrl?: PaginationLink;
+	page: Pick<Page, "url">;
 }
-
-const { nextUrl, prevUrl } = Astro.props;
+const { prev, next } = Astro.props.page.url;
 ---
 
-{
-	(prevUrl || nextUrl) && (
-		<nav class="mt-8 flex items-center gap-x-4">
-			{prevUrl && (
-				<a class="hover:text-accent me-auto py-2" href={prevUrl.url}>
-					{prevUrl.srLabel && <span class="sr-only">{prevUrl.srLabel}</span>}
-					{prevUrl.text ? prevUrl.text : "Previous"}
-				</a>
-			)}
-			{nextUrl && (
-				<a class="hover:text-accent ms-auto py-2" href={nextUrl.url}>
-					{nextUrl.srLabel && <span class="sr-only">{nextUrl.srLabel}</span>}
-					{nextUrl.text ? nextUrl.text : "Next"}
-				</a>
-			)}
-		</nav>
-	)
-}
+{(prev || next) && (
+	<nav class="mt-8 flex items-center gap-4" aria-label="分页">
+		{prev && <a class="paper-link me-auto" rel="prev" href={prev}>← 上一页</a>}
+		{next && <a class="paper-link ms-auto" rel="next" href={next}>下一页 →</a>}
+	</nav>
+)}
