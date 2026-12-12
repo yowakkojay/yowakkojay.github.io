@@ -16,8 +16,13 @@ const socialLinks: {
 	colorClass?: "social-paddle" | "social-email";
 }[] = [
 	{
-		friendlyName: "GitHub",
+		friendlyName: "GitHub · yowakkojay",
 		link: "https://github.com/yowakkojay",
+		name: "mdi:github",
+	},
+	{
+		friendlyName: "GitHub · sixteeeenTang",
+		link: "https://github.com/sixteeeenTang",
 		name: "mdi:github",
 	},
 	{
@@ -36,7 +41,7 @@ const socialLinks: {
 ];
 ---
 
-<ul class="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 md:mt-0">
+<ul class="mt-4 grid gap-x-6 gap-y-2 sm:grid-cols-2 md:mt-0">
 		{
 			socialLinks.map(({ friendlyName, isWebmention, link, name, colorClass }) => (
 				<li class="flex">

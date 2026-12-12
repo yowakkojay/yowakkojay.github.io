@@ -8,7 +8,7 @@ export const GET = async () => {
 
 	return rss({
 		title: `${siteConfig.title} · 短笔记`,
-		description: "论文速记、实验观察与工程踩坑记录",
+		description: "参赛经历、论文速记、实验观察与工程踩坑记录",
 		site: import.meta.env.SITE,
 		items: notes.map((note) => ({
 			title: note.data.title,
