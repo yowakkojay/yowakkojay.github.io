@@ -30,9 +30,11 @@ export type GradFn = (x: number, y: number, out: Vec2) => void;
 
 /**
  * 走一步：g 是已经算好的 ∇L(θ)，把状态推进到下一步（Nesterov 需要自己再取一次梯度）。
- * eps 是梯度的下限（heroEps），目前只有 RMSProp 用它
+ * eps 是梯度的下限（heroEps），目前只有 RMSProp 用它。
+ * scale 是画布相对参考地形的长度比例。缩小到 scale 倍时，同一段坡上的梯度会变成
+ * 1/scale 倍，所以直接使用梯度的学习率要乘 scale²，已归一化梯度的只乘 scale。
  */
-export type OptStep = (s: OptState, grad: GradFn, g: Vec2, eps: number) => void;
+export type OptStep = (s: OptState, grad: GradFn, g: Vec2, eps: number, scale?: number) => void;
 
 export interface Optimizer {
 	id: string;
@@ -55,15 +57,19 @@ const EPS = 1e-10;
  */
 export const heroEps = (unit: number) => 3e-4 * (560 / unit) ** 2;
 
+// 窄屏的坡更短也更陡，按 560px 参考尺度缩放后再减半，给分叉和回摆留时间。
+export const heroStepScale = (unit: number, compact: boolean) => (compact ? unit / 560 / 2 : 1);
+
 export const HERO_OPTIMIZERS: readonly Optimizer[] = [
 	{
 		id: "sgd",
 		name: "SGD",
 		rule: ["θ ← θ − η·∇L(θ)"],
 		note: "只看当前梯度：最稳，也最慢",
-		step: (s, _grad, g) => {
-			s.x -= 200 * g.x;
-			s.y -= 200 * g.y;
+		step: (s, _grad, g, _eps, scale = 1) => {
+			const eta = 200 * scale * scale;
+			s.x -= eta * g.x;
+			s.y -= eta * g.y;
 		},
 	},
 	{
@@ -71,9 +77,10 @@ export const HERO_OPTIMIZERS: readonly Optimizer[] = [
 		name: "Momentum",
 		rule: ["v ← β·v − η·∇L(θ)", "θ ← θ + v"],
 		note: "攒着速度冲下去，越过谷底再荡回来",
-		step: (s, _grad, g) => {
-			s.vx = 0.95 * s.vx - 60 * g.x;
-			s.vy = 0.95 * s.vy - 60 * g.y;
+		step: (s, _grad, g, _eps, scale = 1) => {
+			const eta = 60 * scale * scale;
+			s.vx = 0.95 * s.vx - eta * g.x;
+			s.vy = 0.95 * s.vy - eta * g.y;
 			s.x += s.vx;
 			s.y += s.vy;
 		},
@@ -83,10 +90,11 @@ export const HERO_OPTIMIZERS: readonly Optimizer[] = [
 		name: "Nesterov",
 		rule: ["v ← β·v − η·∇L(θ + β·v)", "θ ← θ + v"],
 		note: "先按速度探头、再迈步：比动量更急",
-		step: (s, grad, g) => {
+		step: (s, grad, g, _eps, scale = 1) => {
 			grad(s.x + 0.95 * s.vx, s.y + 0.95 * s.vy, g);
-			s.vx = 0.95 * s.vx - 60 * g.x;
-			s.vy = 0.95 * s.vy - 60 * g.y;
+			const eta = 60 * scale * scale;
+			s.vx = 0.95 * s.vx - eta * g.x;
+			s.vy = 0.95 * s.vy - eta * g.y;
 			s.x += s.vx;
 			s.y += s.vy;
 		},
@@ -96,11 +104,12 @@ export const HERO_OPTIMIZERS: readonly Optimizer[] = [
 		name: "AdaGrad",
 		rule: ["s ← s + ∇L²", "θ ← θ − η·∇L / (√s + ε)"],
 		note: "步子越走越小，很快停在半路",
-		step: (s, _grad, g) => {
+		step: (s, _grad, g, _eps, scale = 1) => {
+			const eta = 6 * scale;
 			s.sx += g.x * g.x;
 			s.sy += g.y * g.y;
-			s.x -= (6 * g.x) / (Math.sqrt(s.sx) + EPS);
-			s.y -= (6 * g.y) / (Math.sqrt(s.sy) + EPS);
+			s.x -= (eta * g.x) / (Math.sqrt(s.sx) + EPS);
+			s.y -= (eta * g.y) / (Math.sqrt(s.sy) + EPS);
 		},
 	},
 	{
@@ -108,11 +117,12 @@ export const HERO_OPTIMIZERS: readonly Optimizer[] = [
 		name: "RMSProp",
 		rule: ["s ← ρ·s + (1−ρ)·∇L²", "θ ← θ − η·∇L / (√s + ε)"],
 		note: "只看近期梯度定步长：缓坡上也不减速，到谷底停稳",
-		step: (s, _grad, g, eps) => {
+		step: (s, _grad, g, eps, scale = 1) => {
+			const eta = 1.4 * scale;
 			s.sx = 0.9 * s.sx + 0.1 * g.x * g.x;
 			s.sy = 0.9 * s.sy + 0.1 * g.y * g.y;
-			s.x -= (1.4 * g.x) / (Math.sqrt(s.sx) + eps);
-			s.y -= (1.4 * g.y) / (Math.sqrt(s.sy) + eps);
+			s.x -= (eta * g.x) / (Math.sqrt(s.sx) + eps);
+			s.y -= (eta * g.y) / (Math.sqrt(s.sy) + eps);
 		},
 	},
 	{
@@ -120,7 +130,8 @@ export const HERO_OPTIMIZERS: readonly Optimizer[] = [
 		name: "Adam",
 		rule: ["m ← β₁·m + (1−β₁)·∇L", "s ← β₂·s + (1−β₂)·∇L²", "θ ← θ − η·m̂ / (√ŝ + ε)"],
 		note: "动量加自适应：又快又顺",
-		step: (s, _grad, g) => {
+		step: (s, _grad, g, _eps, scale = 1) => {
+			const eta = 1.6 * scale;
 			s.t++;
 			s.mx = 0.9 * s.mx + 0.1 * g.x;
 			s.my = 0.9 * s.my + 0.1 * g.y;
@@ -128,8 +139,8 @@ export const HERO_OPTIMIZERS: readonly Optimizer[] = [
 			s.sy = 0.999 * s.sy + 0.001 * g.y * g.y;
 			const mh = 1 - 0.9 ** s.t;
 			const sh = 1 - 0.999 ** s.t;
-			s.x -= (1.6 * (s.mx / mh)) / (Math.sqrt(s.sx / sh) + EPS);
-			s.y -= (1.6 * (s.my / mh)) / (Math.sqrt(s.sy / sh) + EPS);
+			s.x -= (eta * (s.mx / mh)) / (Math.sqrt(s.sx / sh) + EPS);
+			s.y -= (eta * (s.my / mh)) / (Math.sqrt(s.sy / sh) + EPS);
 		},
 	},
 ];

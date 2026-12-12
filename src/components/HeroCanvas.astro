@@ -83,11 +83,12 @@
 	//
 	//  · 地形：若干缓慢游走的钟形峰/谷核（紧支撑，(1 − r²/R²)³）叠加成标量场 L(θ)，
 	//          取 23 条等高线（WebGL 逐像素算，Canvas 2D 提取折线）
-	//  · 赛跑：每轮从三个高地同时出发六种梯度下降方案（SGD / Momentum / Nesterov /
+	//  · 赛跑：每轮从三个高地（窄屏两个）同时出发六种梯度下降方案（SGD / Momentum / Nesterov /
 	//          AdaGrad / RMSProp / Adam，见 data/heroOptimizers.ts）。选中的方案用 accent
 	//          高亮，其余五种留淡色轨迹做对照——同一段山坡，不同算法走出不同的路
 	//  · 鼠标：指针进入舞台时，所在处塌出一个势阱（等高线朝指针弯曲并染上 accent，
 	//          所有粒子被吸进去）；点击舞台空白处，把最近的一个起点挪到点击处重新开跑
+	//  · 触屏：只在确认轻点后移动起点，手指滑动始终交给浏览器
 	//
 	// 地形游走、迭代步进与每轮时长共用一个模拟时钟：外观设置面板里的"动画速度"只是倍速推动
 	// 它，读者看到的是同一段地形的慢放或快进。
@@ -107,6 +108,7 @@
 		HERO_DEFAULT_OPTIMIZER,
 		HERO_OPTIMIZERS,
 		heroEps,
+		heroStepScale,
 		type GradFn,
 		type Optimizer,
 		type OptState,
@@ -249,7 +251,8 @@
 
 	// 地形骨架（归一化坐标）：谷（负）与峰（正）交错。上半部分是标题文字背后的远山，
 	// 下半部分是舞台：峰在上、谷在下，粒子从峰滚进谷。
-	const BLOB_LAYOUT: ReadonlyArray<readonly [u: number, v: number, amp: number, sigma: number]> = [
+	type Layout = ReadonlyArray<readonly [u: number, v: number, amp: number, sigma: number]>;
+	const BLOB_LAYOUT: Layout = [
 		[0.2, 0.68, -1.0, 0.26],
 		[0.52, 0.82, -1.1, 0.28],
 		[0.84, 0.64, -0.9, 0.25],
@@ -262,6 +265,20 @@
 		[0.72, 0.2, 0.6, 0.22],
 		[0.93, 0.2, -0.5, 0.2],
 		[0.07, 0.24, 0.5, 0.2],
+	];
+
+	// 窄屏上三个宽谷会叠成同一个低点。改成高低错开的双谷，中间留一道山脊。
+	// 前两项是选起点时参考的谷，其余仍共用原来的 12 个核和同一套绘制。
+	const COMPACT_LAYOUT: Layout = [
+		[0.24, 0.71, -1.25, 0.19],
+		[0.75, 0.77, -1.35, 0.2],
+		[0.5, 0.69, 0.65, 0.15],
+		[0.02, 0.6, 0.72, 0.17],
+		[0.5, 0.44, 1.1, 0.22],
+		[0.06, 0.95, 0.6, 0.19],
+		[0.98, 0.56, 0.6, 0.18],
+		[0.46, 0.97, 0.55, 0.19],
+		...BLOB_LAYOUT.slice(8),
 	];
 
 	const makeBlob = (u: number, v: number, amp: number, sigma: number): Blob => ({
@@ -317,13 +334,17 @@
 		// WebGL 里地形与轨迹画在同一张画布上，地形画布不显示（留着它：DOM 还是页面自己的样子）
 		terrainCanvas.style.display = gl ? "none" : "";
 		const wrap = canvas.parentElement;
-		const textBlock = canvas.closest("section")?.querySelector<HTMLElement>("[data-hero-text]");
+		const stage = canvas.closest("section");
+		const textBlock = stage?.querySelector<HTMLElement>("[data-hero-text]");
 		const header = document.getElementById("main-header");
 
 		let width = 0;
 		let height = 0;
 		let textH = 0; // 文字块底边（舞台顶边）
+		let compact = false;
 		let unit = 420; // 地形尺度：所有核半径都按它缩放
+		let stepScale = 1;
+		let drift = unit;
 		let optEps = heroEps(unit); // 梯度的下限：RMSProp 靠它在谷底停下，随 unit 缩放
 		let dpr = 1;
 		let raf = 0;
@@ -407,32 +428,31 @@
 				if (layer.width !== w) layer.width = w;
 				if (layer.height !== h) layer.height = h;
 			}
+			compact = width < 600;
+			const layout = compact ? COMPACT_LAYOUT : BLOB_LAYOUT;
 			unit = Math.min(560, Math.max(260, Math.min(width, height * 1.25)));
+			// 小屏谷间距短，限制峰谷游走，避免重叠。
+			drift = compact ? unit * 0.4 : unit;
+			stepScale = heroStepScale(unit, compact);
 			optEps = heroEps(unit);
+			for (let i = 0; i < layout.length; i++) {
+				const b = blobs[i]!;
+				[b.u, b.v, b.amp, b.sigma] = layout[i]!;
+			}
 			for (const b of blobs) {
 				b.reach = b.sigma * unit * KERNEL_REACH;
 				b.invR2 = 1 / (b.reach * b.reach);
 			}
 			textH = nextTextH;
 			wrap?.style.setProperty("--hero-text-h", `${textH}px`);
-			const next = width < 600 ? Math.min(2, STARTS) : STARTS;
-			active = racers.slice(0, next * OPT_COUNT);
-			// 跨过窄屏断点：起点数变了，这一轮从头开跑。否则新加入的粒子带着上一轮留下的状态（没跑过的
-			// 停在原点），轨迹里混着没写过的 (0,0)，画出来是从左上角连出来的直线。第一次 resize() 跑在建
-			// racers 之前，那时 pickStarts 还不存在，跳过
-			if (next !== startCount && racers.length > 0) {
-				startCount = next;
-				pickStarts();
-				beginRound();
-			}
-			startCount = next;
+			startCount = compact ? 2 : STARTS;
+			active = racers.slice(0, startCount * OPT_COUNT);
 			if (sizeChanged) {
 				terrainStale = true;
 				buildGrid();
 			}
 			return true;
 		};
-		resize();
 
 		// ── 指针 ──
 		const pointer = {
@@ -478,9 +498,7 @@
 				});
 			}
 		}
-		// 上面第一次 resize() 跑在建 racers 之前，active 还是空的，而 ResizeObserver 的首次回调要到
-		// 下一帧才来。第一帧就得有参赛粒子，不能等
-		active = racers.slice(0, startCount * OPT_COUNT);
+		resize();
 		const ripples: Ripple[] = [];
 		const g: Vec2 = { x: 0, y: 0 };
 		let speed = readHeroSpeed(); // 模拟时钟倍率（外观设置 → localStorage）
@@ -492,8 +510,8 @@
 
 		// 地形核在 t 时刻的位置与幅度：模拟时间的闭式函数，没有累积漂移
 		const poseAt = (b: Blob, t: number, out: { cx: number; cy: number; ampNow: number }) => {
-			out.cx = b.u * width + Math.cos(b.wu * t + b.pu) * b.ru * unit;
-			out.cy = b.v * height + Math.sin(b.wv * t + b.pv) * b.rv * unit;
+			out.cx = b.u * width + Math.cos(b.wu * t + b.pu) * b.ru * drift;
+			out.cy = b.v * height + Math.sin(b.wv * t + b.pv) * b.rv * drift;
 			out.ampNow = b.amp * (0.86 + 0.14 * Math.sin(b.wa * t + b.pa));
 		};
 		const layoutBlobs = (t: number) => {
@@ -545,23 +563,38 @@
 			}
 		};
 
-		// 挑三个起点：都落在舞台里的山坡上（滚落路径最长），坡度要够陡（山顶附近梯度趋零，
+		// 挑起点：都落在舞台里的山坡上（滚落路径最长），坡度要够陡（山顶附近梯度趋零，
 		// 自适应方法会在那里打转），彼此拉开距离（每组六条轨迹各自成簇）
 		const pickStarts = () => {
 			starts.length = 0;
-			const y0 = Math.min(textH + 0.09 * unit, height * 0.62);
-			const y1 = height - 0.12 * unit;
+			const y0 = compact
+				? Math.max(textH + 42, height * 0.51)
+				: Math.min(textH + 0.09 * unit, height * 0.62);
+			const span = compact ? height * 0.1 : Math.max(24, height - 0.12 * unit - y0);
+			const candidates = compact ? 12 : 40;
 			for (let k = 0; k < startCount; k++) {
+				const valley = blobs[k]!;
 				let best = Number.NEGATIVE_INFINITY;
 				let bx = width / 2;
-				let by = (y0 + y1) / 2;
-				for (let c = 0; c < 40; c++) {
-					const x = (0.06 + Math.random() * 0.88) * width;
-					const y = y0 + Math.random() * Math.max(24, y1 - y0);
+				let by = y0 + span / 2;
+				for (let c = 0; c < candidates; c++) {
+					const x = compact
+						? (0.2 + k * 0.4 + Math.random() * 0.2) * width
+						: (0.06 + Math.random() * 0.88) * width;
+					const y = y0 + Math.random() * span;
 					gradAt(x, y, g);
-					let score = fieldAt(x, y) - (Math.hypot(g.x, g.y) < 1.5e-3 ? 1 : 0);
-					for (const s of starts) {
-						if (Math.hypot(s.x - x, s.y - y) < 0.3 * width) score -= 2;
+					let score = fieldAt(x, y);
+					if (compact) {
+						// 优先选朝向各自谷底的下坡，之后完全由六种优化器自己走。
+						const dx = valley.cx - x;
+						const dy = valley.cy - y;
+						const downhill = -(dx * g.x + dy * g.y) / Math.max(1, Math.hypot(dx, dy));
+						score += Math.min(1, (downhill * unit) / 2);
+					} else {
+						if (Math.hypot(g.x, g.y) < 1.5e-3) score -= 1;
+						for (const s of starts) {
+							if (Math.hypot(s.x - x, s.y - y) < 0.3 * width) score -= 2;
+						}
 					}
 					if (score > best) {
 						best = score;
@@ -601,7 +634,7 @@
 				const px = st.x;
 				const py = st.y;
 				gradAt(px, py, g);
-				r.opt.step(st, gradAt, g, optEps);
+				r.opt.step(st, gradAt, g, optEps, stepScale);
 				const jump = Math.hypot(st.x - px, st.y - py);
 				if (jump > MAX_STEP) {
 					st.x = px + ((st.x - px) * MAX_STEP) / jump;
@@ -722,7 +755,7 @@
 			terrainStale = false;
 			glRipples.length = 0;
 			for (const r of ripples) {
-				const k = (now - r.t0) / RIPPLE_MS;
+				const k = Math.max(0, now - r.t0) / RIPPLE_MS;
 				if (k < 1) glRipples.push({ x: r.x, y: r.y, k });
 			}
 			gl.render(f);
@@ -811,7 +844,8 @@
 				}
 				if (b === BUCKETS - 1) ctx.lineTo(r.state.x, r.state.y);
 				ctx.lineWidth = DRAW_CONFIG.selectedWidth;
-				ctx.globalAlpha = env * DRAW_CONFIG.selectedAlpha * q * q;
+				// 双谷的路线较短，线性渐隐让起步时的分叉在后半轮也看得清。
+				ctx.globalAlpha = env * DRAW_CONFIG.selectedAlpha * (compact ? q : q * q);
 				ctx.stroke();
 				// 迭代点：间距就是步长，坡越陡步越大
 				ctx.beginPath();
@@ -932,7 +966,7 @@
 
 			// 2) 点击涟漪
 			for (const r of ripples) {
-				const k = (now - r.t0) / RIPPLE_MS;
+				const k = Math.max(0, now - r.t0) / RIPPLE_MS;
 				if (k >= 1) continue;
 				ctx.strokeStyle = colorAccent;
 				ctx.lineWidth = 1.2;
@@ -978,6 +1012,8 @@
 		const frame = (now: number) => {
 			if (!running) return;
 			raf = requestAnimationFrame(frame);
+			// 2D 回退在高刷屏上会跳帧。只在实际绘制时更新 last，否则 120Hz 会丢掉一半模拟时间。
+			if (!gl && !pacer.tick(now)) return;
 			// 主题切换后重新取色（无需重启动画）。渐变窗口期（html 挂 .theme-transition）
 			// 每帧重读代理元素的计算色，让画布随整页一起渐变
 			const root = document.documentElement;
@@ -991,9 +1027,6 @@
 			// 标签页切回来时 dt 会很大：钳住，粒子不会一步飞出去
 			const dt = Math.min(0.05, Math.max(0, elapsed / 1000));
 			last = now;
-			// Canvas 2D 回退模式才限帧（见 utils/framePacer.ts）：它每帧的开销随线段数与刷新率涨。
-			// WebGL 模式每帧只是填 uniform、发几次绘制，逐帧出画
-			if (!gl && !pacer.tick(now)) return; // 这一帧不出画，时间照常累计到下一帧
 			update(now, dt);
 			if (gl) {
 				renderGl(now, roundEnv());
@@ -1024,28 +1057,39 @@
 			draw(now, roundEnv());
 		};
 
+		let tap: { id: number; x: number; y: number; time: number; scrollY: number } | undefined;
+		const onPointerLeave = () => {
+			tap = undefined;
+			pointer.dirty = false;
+			pointer.inside = false;
+		};
 		const stop = () => {
 			running = false;
+			onPointerLeave();
+			ripples.length = 0;
 			cancelAnimationFrame(raf);
 		};
 
 		// ── 事件 ──
+		const withinTap = (e: PointerEvent) =>
+			tap && tap.id === e.pointerId && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= 10;
 		const track = (e: PointerEvent) => {
-			if (!e.isPrimary) return; // 多指触摸只认第一根
+			if (e.pointerType === "touch") {
+				// 一旦滑出容差，即使又滑回按下处也不算轻点。滚动期间不读布局、不更新势阱。
+				if (tap && !withinTap(e)) tap = undefined;
+				return;
+			}
+			if (!e.isPrimary) return;
 			pointer.cx = e.clientX;
 			pointer.cy = e.clientY;
 			pointer.dirty = true;
 		};
-		const onPointerDown = (e: PointerEvent) => {
-			if (!running || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
-			const target = e.target instanceof Element ? e.target : null;
-			// header 含外观设置面板：点在面板里的空白文字上也不算点到舞台
-			if (target?.closest("a, button, input, textarea, select, summary, label, header, [role='button']")) return;
+		const moveStart = (e: PointerEvent) => {
 			const rect = canvas.getBoundingClientRect();
 			const x = e.clientX - rect.left;
 			const y = e.clientY - rect.top;
 			if (x < 0 || y < textH || x > rect.width || y > rect.height) return;
-			track(e);
+			if (e.pointerType !== "touch") track(e);
 			// 把离点击处最近的起点挪过来，整轮重新开跑
 			let nearest = 0;
 			for (let i = 1; i < starts.length; i++) {
@@ -1058,11 +1102,31 @@
 			ripples.push({ x, y, t0: performance.now() });
 			if (ripples.length > MAX_RIPPLES) ripples.shift();
 		};
-		const onPointerUp = (e: PointerEvent) => {
-			if (e.pointerType !== "mouse") pointer.inside = false; // 手指抬起即离开
+		const onPointerDown = (e: PointerEvent) => {
+			if (!running) return;
+			if (e.pointerType === "touch") {
+				onPointerLeave(); // 第二根手指落下也会取消前一次候选
+				// 画布和图例都穿透点击，只有舞台空白处会直接命中 section。
+				if (e.isPrimary && e.target === stage) {
+					tap = { id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp, scrollY: window.scrollY };
+				}
+				return;
+			}
+			if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+			const target = e.target instanceof Element ? e.target : null;
+			// header 含外观设置面板：点在面板里的空白文字上也不算点到舞台
+			if (target?.closest("a, button, input, textarea, select, summary, label, header, [role='button']")) return;
+			moveStart(e);
 		};
-		const onPointerLeave = () => {
-			pointer.inside = false;
+		const onPointerUp = (e: PointerEvent) => {
+			if (e.pointerType === "mouse") return;
+			if (
+				tap && e.pointerType === "touch" && withinTap(e) &&
+				e.timeStamp - tap.time <= 450 && window.scrollY === tap.scrollY
+			) {
+				moveStart(e);
+			}
+			onPointerLeave();
 		};
 		const onHeaderPointer = (e: PointerEvent) => {
 			if (e.isPrimary) overHeader = e.type === "pointerenter";
@@ -1089,7 +1153,8 @@
 				return;
 			}
 			if (running) return;
-			if (starts.length === 0) {
+			if (starts.length === 0 || staticReady) {
+				layoutBlobs(simT);
 				pickStarts();
 				beginRound();
 			}
@@ -1117,8 +1182,16 @@
 			themeTimer = window.setTimeout(syncColors, 500);
 		};
 		const onResize = () => {
+			const previousWidth = width;
+			const previousCount = startCount;
 			if (!resize()) return;
 			staticReady = false;
+			// 横竖屏切换时按新地形重新选点，避免新粒子从 (0,0) 连线。地址栏伸缩不重开。
+			if (previousCount !== startCount || (compact && previousWidth !== width)) {
+				layoutBlobs(simT);
+				pickStarts();
+				beginRound();
+			}
 			if (reducedMotion.matches) drawStatic();
 		};
 
@@ -1137,7 +1210,7 @@
 		window.addEventListener("pointermove", track, { passive: true });
 		window.addEventListener("pointerdown", onPointerDown, { passive: true });
 		window.addEventListener("pointerup", onPointerUp, { passive: true });
-		window.addEventListener("pointercancel", onPointerUp, { passive: true });
+		window.addEventListener("pointercancel", onPointerLeave, { passive: true });
 		window.addEventListener("blur", onPointerLeave);
 		document.documentElement.addEventListener("pointerleave", onPointerLeave);
 		header?.addEventListener("pointerenter", onHeaderPointer);
@@ -1147,11 +1220,6 @@
 		document.addEventListener("hero-optimizer-change", onOptimizer);
 		document.addEventListener("hero-speed-change", onSpeed);
 		reducedMotion.addEventListener("change", syncPlayback);
-
-		if (!reducedMotion.matches) {
-			pickStarts();
-			beginRound();
-		}
 
 		cleanup = () => {
 			stop();
@@ -1164,7 +1232,7 @@
 			window.removeEventListener("pointermove", track);
 			window.removeEventListener("pointerdown", onPointerDown);
 			window.removeEventListener("pointerup", onPointerUp);
-			window.removeEventListener("pointercancel", onPointerUp);
+			window.removeEventListener("pointercancel", onPointerLeave);
 			window.removeEventListener("blur", onPointerLeave);
 			document.documentElement.removeEventListener("pointerleave", onPointerLeave);
 			header?.removeEventListener("pointerenter", onHeaderPointer);

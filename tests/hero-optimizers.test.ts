@@ -5,6 +5,7 @@ import {
 	type GradFn,
 	HERO_OPTIMIZERS,
 	heroEps,
+	heroStepScale,
 	type Optimizer,
 	type OptState,
 } from "../src/data/heroOptimizers.ts";
@@ -43,27 +44,45 @@ const bowl =
 		out.y = -y * e;
 	};
 
-// 画布里的两个谷：最大的一个自然谷，与指针势阱（半径最小、幅度最大，谷底的曲率是前者的近 3 倍）
+// 宽屏自然谷、窄屏左谷和指针势阱
 type Kernel = readonly [amp: number, sigma: number];
 const VALLEY: Kernel = [-1.0, 0.26];
+const COMPACT_VALLEY: Kernel = [-1.25, 0.19];
 const WELL: Kernel = [-1.5, 0.19];
 const KERNEL_REACH = 2.6;
 const radiusOf = ([, sigma]: Kernel, unit: number) => sigma * unit * KERNEL_REACH;
 
 const g = { x: 0, y: 0 };
 /** 跑一轮（12 模拟秒 = 720 步），从半坡出发。返回每一步之后的坐标 */
-const runRound = (opt: Optimizer, grad: GradFn, radius: number, eps: number) => {
+const runRound = (opt: Optimizer, grad: GradFn, radius: number, eps: number, scale = 1) => {
 	const s = fresh(radius * 0.5, radius * 0.3);
 	const xs: number[] = [];
 	const ys: number[] = [];
 	for (let step = 0; step < 720; step++) {
 		grad(s.x, s.y, g);
-		opt.step(s, grad, g, eps);
+		opt.step(s, grad, g, eps, scale);
 		xs.push(s.x);
 		ys.push(s.y);
 	}
 	return { xs, ys };
 };
+
+test("窄屏同坡起跑一秒后，六种方案仍在下坡，快慢两端能分辨", () => {
+	assert.equal(heroStepScale(560, false), 1);
+	for (const unit of [288, 358, 370, 398]) {
+		const radius = radiusOf(COMPACT_VALLEY, unit);
+		const grad = bowl(COMPACT_VALLEY[0], radius);
+		const distances = HERO_OPTIMIZERS.map((opt) => {
+			const { xs, ys } = runRound(opt, grad, radius, heroEps(unit), heroStepScale(unit, true));
+			return Math.hypot(xs[59]!, ys[59]!);
+		});
+		const near = Math.min(...distances);
+		const far = Math.max(...distances);
+		assert.ok(near > 20, `unit=${unit}：最快的点已离谷底不足 20px`);
+		assert.ok(far < Math.hypot(0.5, 0.3) * radius, `unit=${unit}：还有点没出发`);
+		assert.ok(far - near > 25, `unit=${unit}：最快和最慢的点相距过近`);
+	}
+});
 
 /** 最后 60 步（1 模拟秒）里位置的活动范围（px） */
 const tailRange = (xs: readonly number[], ys: readonly number[]) => {

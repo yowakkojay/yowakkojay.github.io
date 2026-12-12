@@ -382,7 +382,9 @@ void main() {
 	// 颜色是 flat 的：三角形里取最后一个顶点的值。带里第 k 段（点 k → k+1）的两个三角形，最后一个
 	// 顶点都属于点 k+1，所以每个顶点按"自己前面那一段"取档——Canvas 2D 里一段线整个属于它起点所在的档
 	float q = (float(bucket(min(k - 1, n - 1), n)) + 1.0) * ${float(1 / BUCKETS)};
-	float alpha = isSel ? ${float(cfg.selectedAlpha)} * q * q * uPointer.w : ${float(cfg.ghostAlpha)} * uPointer.w;
+	// 与 2D 一致：窄屏的两组短轨迹用线性渐隐，保留起步时的分叉。
+	float fade = uCounts.w == 2.0 ? q : q * q;
+	float alpha = isSel ? ${float(cfg.selectedAlpha)} * fade * uPointer.w : ${float(cfg.ghostAlpha)} * uPointer.w;
 	vColor = vec4(isSel ? uAccent.rgb : uInk.rgb, alpha);
 	vAcross = side;
 	float halfWidth = isSel ? ${float(cfg.selectedWidth)} : ${float(cfg.ghostWidth)};
