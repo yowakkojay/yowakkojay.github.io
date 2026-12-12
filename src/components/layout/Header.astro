@@ -62,7 +62,8 @@ import { menuLinks, siteConfig } from "@/site.config";
 	(() => {
 		const configure = (doc) => {
 			if (!matchMedia("(hover: none)").matches) return;
-			for (const link of doc.querySelectorAll("glass-navigation > a")) {
+			// 站标和底栏首页指向同一地址，二者都要排除浏览器的推测加载。
+			for (const link of doc.querySelectorAll("glass-navigation > a, .glass-brand")) {
 				link.dataset.astroPrefetch = "false";
 			}
 		};
@@ -489,6 +490,7 @@ import { menuLinks, siteConfig } from "@/site.config";
 
 <script>
 	import type { TransitionBeforePreparationEvent, TransitionBeforeSwapEvent } from "astro:transitions/client";
+	import { getTabSwap, prepareTabPages } from "@/utils/tabPages";
 
 	type LinkGeometry = ReturnType<typeof measureLink>;
 	type Gesture = {
@@ -566,7 +568,6 @@ import { menuLinks, siteConfig } from "@/site.config";
 			const headerTint = header?.querySelector<HTMLElement>(":scope > .glass-tint");
 			const navTint = navigation?.querySelector<HTMLElement>(":scope > .glass-tint");
 			if (!header || !indicator || !navigation || !headerTint || !navTint) return;
-			const settingsPanel = header.querySelector(".appearance-settings-panel");
 			// SVG backdrop 位移在 Chromium 渲染，其他引擎用基础玻璃。
 			header.toggleAttribute("data-warp", /(?:Chrome|Chromium|Edg)\//.test(navigator.userAgent));
 			const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -895,7 +896,7 @@ import { menuLinks, siteConfig } from "@/site.config";
 			};
 			const aimLight = (event: PointerEvent) => {
 				if (reducedMotion.matches || solidGlass.matches) return;
-				if (event.target instanceof Node && settingsPanel?.contains(event.target)) return;
+				if (event.target instanceof Element && event.target.closest(".appearance-settings-panel")) return;
 				lightPoint = {
 					x: event.clientX,
 					y: event.clientY,
@@ -946,9 +947,27 @@ import { menuLinks, siteConfig } from "@/site.config";
 				}, { once: true, signal });
 			}, { signal });
 			document.addEventListener("astro:before-swap", (event) => {
-				const { newDocument } = event as TransitionBeforeSwapEvent;
+				const swapEvent = event as TransitionBeforeSwapEvent;
+				const { newDocument, from, to } = swapEvent;
 				const nextHeader = newDocument.getElementById("main-header");
 				if (!nextHeader) return;
+				const nextLink = links.find((link) => link.pathname === to.pathname);
+				if (nextLink && current?.pathname === from.pathname && matchMedia("(hover: none)").matches) {
+					const swapTab = getTabSwap(newDocument);
+					if (swapTab) {
+						swapEvent.swap = () => {
+							// 点按已经启动了位移动画，只有返回等其他入口才需要重新定位。
+							if (pendingLink !== nextLink && !gesture?.dragging) moveTo(nextLink);
+							swapTab();
+							current?.removeAttribute("aria-current");
+							current = nextLink;
+							current.setAttribute("aria-current", "page");
+							pendingLink = null;
+							deferPreview = false;
+						};
+						return;
+					}
+				}
 				nextHeader.toggleAttribute("data-warp", header.hasAttribute("data-warp"));
 				for (const [selector, source] of [
 					[":scope > .glass-tint", headerTint],
@@ -990,4 +1009,5 @@ import { menuLinks, siteConfig } from "@/site.config";
 		}
 	}
 	customElements.define("glass-navigation", GlassNavigation);
+	if (import.meta.env.PROD) prepareTabPages();
 </script>

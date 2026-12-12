@@ -15,6 +15,7 @@ import { rehypeLazyImages } from "./src/plugins/rehype-lazy-images";
 import { remarkAdmonitions } from "./src/plugins/remark-admonitions";
 import { remarkContentMetadata } from "./src/plugins/remark-content-metadata";
 import { remarkGithubCard } from "./src/plugins/remark-github-card";
+import { tabPages } from "./src/plugins/tab-pages";
 import { expressiveCodeOptions, siteConfig } from "./src/site.config";
 
 // https://astro.build/config
@@ -24,7 +25,7 @@ export default defineConfig({
 	image: {
 		domains: ["webmention.io"],
 	},
-	integrations: [expressiveCode(expressiveCodeOptions), icon(), sitemap(), mdx()],
+	integrations: [expressiveCode(expressiveCodeOptions), icon(), sitemap(), mdx(), tabPages],
 	markdown: {
 		processor: unified({
 			rehypePlugins: [
