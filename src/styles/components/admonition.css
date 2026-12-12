@@ -18,6 +18,23 @@
 		}
 	}
 
+	&[data-admonition-type="addendum"] {
+		--admonition-color: var(--color-accent);
+		@apply mb-6! bg-accent/5 pe-4 text-[0.9375rem] first:mt-0!;
+
+		.admonition-title {
+			@apply font-mono text-sm font-semibold;
+
+			&::before {
+				mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 21 1-5L17 3a2.83 2.83 0 0 1 4 4L8 20l-5 1ZM14 6l4 4'/%3E%3C/svg%3E");
+			}
+		}
+
+		.admonition-content > p {
+			@apply mt-2! mb-0!;
+		}
+	}
+
 	&[data-admonition-type="note"] {
 		--admonition-color: var(--color-blue-400);
 		@apply bg-blue-400/5;

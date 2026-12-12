@@ -242,6 +242,7 @@ components:
 - **Style:** 2px 左边框（类型色）+ 类型色 5% 底色，无圆角，padding 16px 0 16px 16px
 - **Title:** 类型色、bold、capitalize，前置 16px mask 图标
 - **类型色:** note 蓝（blue-400）、tip 青柠（lime-500）、important 紫（purple-400）、caution 橙（orange-400）、warning 红（red-500）
+- **补写（addendum）** 沿用主题强调色，用铅笔图标和 14px 等宽日期标出补写时间。区块内段距 8px，与正文间隔 24px。
 
 ### 代码块（Expressive Code）
 
