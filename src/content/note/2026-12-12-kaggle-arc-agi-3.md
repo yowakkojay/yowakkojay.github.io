@@ -15,4 +15,4 @@ draft: false
 
 ![Kaggle 官方私榜上，sixteeeenTang 队以 35.04 分排第 264 名，比公榜上升 1461 名，获得铜牌。](../../assets/notes/arc-agi-3-kaggle.jpg)
 
-[自己玩一关](https://arcprize.org/tasks/ft09) · [我们是怎么做的](/posts/2026-12-12-arc-agi-3/) · [Kaggle 比赛成绩](https://www.kaggle.com/competitions/arc-prize-2026-arc-agi-3/leaderboard?search=sixteeeenTang)
+[比赛主页](https://www.kaggle.com/competitions/arc-prize-2026-arc-agi-3) · [自己玩一关](https://arcprize.org/tasks/ft09) · [我们是怎么做的](/posts/2026-12-12-arc-agi-3/) · [Kaggle 比赛成绩](https://www.kaggle.com/competitions/arc-prize-2026-arc-agi-3/leaderboard?search=sixteeeenTang)
