@@ -100,7 +100,9 @@ pinned: false
 
 首页的「第一次来？」在 `src/pages/index.astro` 的 `firstReads` 中维护，关于页的项目时间线在 `src/pages/about.astro` 的 `timeline` 中维护。两边都只展示已发布的内容。时间线里的 `date` 填实际参加比赛的年月。
 
-实验室在 `/lab/`。梯度下降插图和交互实验共用 `src/utils/descentDiagram.ts` 和 `src/utils/normalization.ts`，修改数值后可用 `npm test` 核对计算。
+实验室在 `/lab/`，五个实验可直接链接到 `#descent`、`#layers`、`#merge`、`#dog` 和 `#grpo`。梯度下降插图和交互实验共用 `src/utils/descentDiagram.ts` 和 `src/utils/normalization.ts`。归并排序、机器狗巡线和组内奖励的组件位于 `src/components/lab/`，计算逻辑位于 `src/utils/`，可用 `npm test` 核对计算。
+
+实验室不进入手机端预取包。巡线示例用两张带标记的历史截图，进入视口才请求当前图片，切换画面后再取另一张。二值化固定在 192 × 124 像素，连续输入合并为每帧至多一次更新，页面隐藏或离开时取消待处理任务。
 
 ```md
 :::addendum[2026 年 12 月补写]

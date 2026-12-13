@@ -15,6 +15,8 @@ tags:
 
 后训练之——强化学习，用qwen2.5-0.5b、qwen2.5-3b、qwen2.5-7b，在gsm8k上进行GRPO。
 
+想先看看奖励怎么影响组内优势，可以去[给同一道题的四个回答打个分](/lab/#grpo)。
+
 ## 环境
 
 运行环境：Python 3.10.9, Pytorch 2.9.1, CUDA 12.8, trl 0.28.0, transformers 4.57.6, huggingface-hub 0.36.2, datasets 4.5.0, 8 * A800(80GB)

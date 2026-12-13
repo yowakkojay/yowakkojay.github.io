@@ -3,7 +3,7 @@ import { gzipSync } from "node:zlib";
 import type { AstroIntegration } from "astro";
 import { menuLinks, siteConfig } from "../site.config";
 
-// 只打包已发布的五个栏目入口。把各页相似的页头排在一起，方便 gzip 复用。
+// 只打包已发布的常用栏目入口。把各页相似的页头排在一起，方便 gzip 复用。
 export const tabPages: AstroIntegration = {
 	name: "tab-pages",
 	hooks: {
@@ -14,7 +14,8 @@ export const tabPages: AstroIntegration = {
 			const headers: Record<string, string> = {};
 			const bodies: Record<string, string> = {};
 			for (const { path } of menuLinks) {
-				if (!published.has(path)) continue;
+				// 实验室按需打开，其他页面的预取包不携带五组实验。
+				if (path === "/lab/" || !published.has(path)) continue;
 				const url = new URL(`.${path}index.html`, dir);
 				const html = await readFile(url, "utf8");
 				const split = html.indexOf("<main");

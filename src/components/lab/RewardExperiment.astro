@@ -1,0 +1,127 @@
+---
+import { groupAdvantages, rewardPresets, rewardReading } from "@/utils/rewardExperiment";
+
+const scores = rewardPresets[0].scores;
+const initial = groupAdvantages(scores);
+const answers = [
+	{ label: "A", text: "3 × 4 =", box: 12 },
+	{ label: "B", text: "3 + 4 =", box: 7 },
+	{ label: "C", text: "我猜是 9 个。" },
+	{ label: "D", text: "3 × 3 =", box: 9 },
+];
+---
+<div class="reward-experiment" data-reward-experiment>
+	<p class="question">每袋 3 个苹果，4 袋共有几个？</p>
+	<p class="hint">这里有两种奖励，答对得 1 分，写进方框得 0.1 分。选个规则，也可以自己拖滑块打分。</p>
+	<div class="presets" role="group" aria-label="奖励预设">
+		{rewardPresets.map((preset, i) => <button type="button" data-preset={i} aria-pressed={i === 0}>{preset.name}</button>)}
+	</div>
+	<div class="answers" data-pagefind-ignore>
+		{answers.map(({ label, text, box }, i) => {
+			const score = scores[i] ?? 0;
+			const advantage = initial.advantages[i] ?? 0;
+			return <div class="answer">
+				<div class="copy"><span class="letter">{label}</span>{text} {box && <span class="box">{box}</span>}</div>
+				<label class="score">
+					<span>奖励 <output data-score>{score.toFixed(2)}</output></span>
+					<input type="range" min="0" max="1.2" step="0.05" value={score} data-reward={i} aria-label={`回答 ${label} 的奖励`} />
+				</label>
+				<div class="advantage">
+					<span>优势 <output data-advantage>{advantage > 0 ? "+" : ""}{advantage.toFixed(3)}</output></span>
+					<div class="track" aria-hidden="true">
+						<span data-bar class:list={["bar", {negative: advantage < 0}]} style={`--length:${Math.abs(advantage) * 25}%`}></span>
+					</div>
+				</div>
+			</div>
+		})}
+	</div>
+	<div class="stats"><span>均值 μ <output data-mean>{initial.mean.toFixed(3)}</output></span><span>标准差 σ <output data-std>{initial.std.toFixed(3)}</output></span></div>
+	<p class="reading" data-reading role="status">{rewardReading(scores, initial)}</p>
+	<details>
+		<summary>优势值怎么算？</summary>
+		<p class="formula">Aᵢ = (Rᵢ − μ) / (σ + 0.0001)</p>
+		<p>这里把四条回答当作一整组，μ 是奖励均值，σ 用总体标准差，算方差时除以 4。分母加上 0.0001，避免同分时除以零。</p>
+		<p>条形图从 −2 到 2，中间是 0。这里只算了组内优势，训练时的裁剪和 KL 惩罚都省略了。</p>
+	</details>
+</div>
+<script>
+	import { groupAdvantages, rewardPresets, rewardReading } from "@/utils/rewardExperiment";
+
+	document.addEventListener("astro:page-load", () => {
+		const root = document.querySelector<HTMLElement>("[data-reward-experiment]");
+		if (!root) return;
+		const rows = [...root.querySelectorAll<HTMLElement>(".answer")].map(row => ({
+			input: row.querySelector("input")!,
+			score: row.querySelector<HTMLOutputElement>("[data-score]")!,
+			value: row.querySelector<HTMLOutputElement>("[data-advantage]")!,
+			bar: row.querySelector<HTMLElement>("[data-bar]")!,
+		}));
+		const buttons = [...root.querySelectorAll<HTMLButtonElement>("[data-preset]")];
+		const update = () => {
+			const scores = rows.map(({input}) => input.valueAsNumber);
+			const result = groupAdvantages(scores);
+			rows.forEach(({input,score,value,bar},i) => {
+				const n = result.advantages[i] ?? 0;
+				score.value = input.valueAsNumber.toFixed(2);
+				input.setAttribute("aria-valuetext", score.value + " 分");
+				value.value = Math.abs(n) < 0.0005 ? "0.000" : (n > 0 ? "+" : "") + n.toFixed(3);
+				bar.style.setProperty("--length", Math.abs(n) * 25 + "%");
+				bar.classList.toggle("negative", n < 0);
+			});
+			root.querySelector<HTMLOutputElement>("[data-mean]")!.value = result.mean.toFixed(3);
+			root.querySelector<HTMLOutputElement>("[data-std]")!.value = result.std.toFixed(3);
+			const reading = root.querySelector("[data-reading]")!;
+			const comment = rewardReading(scores, result);
+			if (reading.textContent !== comment) reading.textContent = comment;
+			buttons.forEach((button, i) => {
+				const matches = rewardPresets[i]?.scores.every((score,j) => score === scores[j]);
+				button.setAttribute("aria-pressed", String(matches));
+			});
+		};
+		for (const {input} of rows) input.oninput = update;
+		buttons.forEach((button,i) => {
+			button.onclick = () => {
+				const preset = rewardPresets[i];
+				if (!preset) return;
+				rows.forEach(({input},j) => { input.value = String(preset.scores[j]); });
+				update();
+			};
+		});
+		update();
+	});
+</script>
+<style>
+	.reward-experiment { margin-top: 1.25rem; font-size: .9375rem; line-height: 1.7; }
+	.question { font-size: 1.0625rem; font-weight: 600; }
+	.hint, details { margin-top: .35rem; color: var(--color-muted); font-size: .875rem; }
+	.presets { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; margin-top: .75rem; }
+	button { border-bottom: 2px solid transparent; min-height: 44px; color: var(--color-muted); cursor: pointer; }
+	button[aria-pressed="true"] { color: var(--color-accent); border-color: currentColor; }
+	button:hover:not([aria-pressed="true"]) { color: var(--color-global-text); }
+	.answers { border-top: 1px solid var(--paper-line); }
+	.answer { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; gap: .5rem 2rem; padding: .85rem 0 .5rem; border-bottom: 1px solid var(--paper-line); }
+	.letter { color: var(--color-muted); margin-right: 1rem; }
+	.box { display: inline-block; line-height: 1.45rem; padding: 0 .3rem; border: 1px solid currentColor; }
+	.score, .advantage { display: block; min-width: 0; font-size: .8125rem; }
+	.score > span, .advantage > span { display: flex; justify-content: space-between; }
+	output, .letter, .formula { font-family: var(--font-mono); }
+	input { display: block; width: 100%; height: 44px; cursor: pointer; }
+	.track { position: relative; height: 16px; margin-block: 14px; background: color-mix(in srgb, var(--color-global-text) 5%, transparent); }
+	.track::before { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--color-muted); }
+	.bar { position: absolute; left: 50%; top: 4px; height: 8px; width: var(--length); background: var(--color-accent); }
+	.bar.negative { transform: translateX(-100%); background: var(--color-link); }
+	.stats { display: flex; flex-wrap: wrap; gap: .4rem 1rem; padding: 1rem 0 .6rem; font-size: .875rem; }
+	.stats output { margin-left: .25rem; }
+	.reading { min-height: 3.4em; }
+	summary { cursor: pointer; min-height: 44px; padding-block: .55rem; }
+	details p { margin-bottom: .5rem; }
+	@media (width < 40rem) {
+		.answer { grid-template-columns: 1fr 1fr; gap: .4rem 1.3rem; }
+		.copy { grid-column: 1/-1; }
+		.presets { justify-content: space-between; gap: .4rem; font-size: .8125rem; }
+		.stats { font-size: .8125rem; }
+	}
+	@media (scripting: none) {
+		.presets, input { display: none; }
+	}
+</style>

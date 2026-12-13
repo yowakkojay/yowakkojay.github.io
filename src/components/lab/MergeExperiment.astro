@@ -1,0 +1,428 @@
+---
+import { mergeFrame } from "../../utils/mergeExperiment";
+
+const initial = mergeFrame(0, "left-first");
+---
+
+<merge-star-experiment class="merge-lab" data-stage="0">
+
+	<div class="merge-tree" aria-label="拆分路径，从四个数拆到单个数">
+		<div class="merge-tree-row" data-level="0"><span>5　2　5★　4</span></div>
+		<div class="merge-tree-row merge-branches" data-level="1">
+			<span>5　2</span><span>5★　4</span>
+		</div>
+		<div class="merge-tree-row merge-leaves" data-level="2">
+			<span>5</span><span>2</span><span>5★</span><span>4</span>
+		</div>
+	</div>
+	<div class="merge-workbench">
+		<div class="merge-lane">
+			<span class="merge-label">左边</span><div data-merge-left class="merge-items">
+				{
+					initial.left.map((item) => (
+						<span class:list={["merge-tile", { "merge-star": item === "5★" }]}>{item}</span>
+					))
+				}
+			</div>
+		</div>
+		<div class="merge-lane">
+			<span class="merge-label">右边</span><div data-merge-right class="merge-items">
+				{
+					initial.right.map((item) => (
+						<span class:list={["merge-tile", { "merge-star": item === "5★" }]}>{item}</span>
+					))
+				}
+			</div>
+		</div>
+		<div class="merge-lane merge-result">
+			<span class="merge-label">结果</span><div data-merge-output class="merge-items">
+				<span class="merge-empty">还没取数</span>
+			</div>
+		</div>
+	</div>
+	<div class="merge-narration" aria-live="polite" aria-atomic="true">
+		<span class="merge-step" data-merge-step>01 / 11</span>
+		<p data-merge-text>{initial.text}</p>
+	</div>
+	<fieldset class="merge-rule">
+		<legend>相等时，谁先走？</legend>
+		<label
+			><input type="radio" name="merge-star-rule" value="left-first" checked /><span
+				><code>≤</code> 左边先走</span
+			></label
+		>
+		<label
+			><input type="radio" name="merge-star-rule" value="right-first" /><span
+				><code>&lt;</code> 右边先走</span
+			></label
+		>
+	</fieldset>
+	<div class="merge-actions">
+		<div class="merge-paging">
+			<button type="button" data-merge-action="previous" disabled>上一步</button><button
+				type="button"
+				data-merge-action="next">下一步 →</button>
+		</div>
+		<div class="merge-jumps">
+			<button type="button" data-merge-action="meeting">跳到两个 5</button><button
+				type="button"
+				data-merge-action="result">看结果</button
+			><button type="button" data-merge-action="reset">重置</button>
+		</div>
+	</div>
+	<noscript
+		><p class="merge-fallback">
+			左边先走，结果是 2、4、5、5★。右边先走，就会变成 2、4、5★、5。相等的数没变，先后顺序变了。
+		</p></noscript
+	>
+</merge-star-experiment>
+
+<script>
+	import {
+		MERGE_LAST_STEP,
+		MERGE_MEETING_STEP,
+		mergeFrame,
+		type MergeRule,
+		type MergeItem,
+	} from "../../utils/mergeExperiment";
+
+	class MergeStarExperiment extends HTMLElement {
+		private step = 0;
+		private rule: MergeRule = "left-first";
+		private events?: AbortController;
+
+		connectedCallback() {
+			this.events?.abort();
+			this.events = new AbortController();
+			this.rule = this.querySelector<HTMLInputElement>('input[value="right-first"]')?.checked ? "right-first" : "left-first";
+			this.addEventListener(
+				"click",
+				(event) => {
+					const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
+						"button[data-merge-action]",
+					);
+					if (!button || button.disabled) return;
+					switch (button.dataset.mergeAction) {
+						case "previous":
+							this.step = Math.max(0, this.step - 1);
+							break;
+						case "next":
+							this.step = Math.min(MERGE_LAST_STEP, this.step + 1);
+							break;
+						case "meeting":
+							this.step = MERGE_MEETING_STEP;
+							break;
+						case "result":
+							this.step = MERGE_LAST_STEP;
+							break;
+						case "reset":
+							this.step = 0;
+							this.rule = "left-first";
+							this.querySelector<HTMLInputElement>('input[value="left-first"]')!.checked = true;
+							break;
+					}
+					this.render();
+				},
+				{ signal: this.events.signal },
+			);
+			this.addEventListener(
+				"change",
+				(event) => {
+					const input = event.target;
+					if (!(input instanceof HTMLInputElement) || input.name !== "merge-star-rule") return;
+					this.rule = input.value === "right-first" ? "right-first" : "left-first";
+					this.render();
+				},
+				{ signal: this.events.signal },
+			);
+			this.render();
+		}
+
+		disconnectedCallback() {
+			this.events?.abort();
+		}
+
+		private render() {
+			const frame = mergeFrame(this.step, this.rule);
+			this.dataset.stage = String(frame.stage);
+			this.toggleAttribute("data-meeting", this.step === MERGE_MEETING_STEP);
+			this.querySelector("[data-merge-step]")!.textContent =
+				`${String(this.step + 1).padStart(2, "0")} / 11`;
+			this.querySelector("[data-merge-text]")!.textContent = frame.text;
+			for (const [lane, items] of [
+				["left", frame.left],
+				["right", frame.right],
+				["output", frame.output],
+			] as const) {
+				const target = this.querySelector(`[data-merge-${lane}]`)!;
+				target.replaceChildren(
+					...(items.length
+						? items.map((item) => this.tile(item))
+						: [this.empty(lane === "output" ? "还没取数" : "已取完")]),
+				);
+			}
+			this.querySelector<HTMLButtonElement>('[data-merge-action="previous"]')!.disabled =
+				this.step === 0;
+			this.querySelector<HTMLButtonElement>('[data-merge-action="next"]')!.disabled =
+				this.step === MERGE_LAST_STEP;
+		}
+
+		private tile(item: MergeItem) {
+			const tile = document.createElement("span");
+			tile.className = `merge-tile${item === "5★" ? " merge-star" : ""}`;
+			tile.textContent = item;
+			return tile;
+		}
+
+		private empty(text: string) {
+			const empty = document.createElement("span");
+			empty.className = "merge-empty";
+			empty.textContent = text;
+			return empty;
+		}
+	}
+	if (!customElements.get("merge-star-experiment"))
+		customElements.define("merge-star-experiment", MergeStarExperiment);
+</script>
+
+<style>
+	.merge-lab {
+		display: block;
+		color: var(--color-global-text);
+	}
+	.merge-step {
+		white-space: nowrap;
+		font: 0.75rem var(--font-mono);
+		color: var(--color-muted);
+	}
+	.merge-tree {
+		margin: 1rem auto;
+		max-width: 400px;
+		font: 1rem var(--font-mono);
+	}
+	.merge-tree-row {
+		display: flex;
+		justify-content: center;
+		position: relative;
+		padding: 5px 0;
+		color: var(--color-muted);
+	}
+	.merge-tree-row span {
+		padding: 3px 8px;
+		border: 1px solid var(--paper-line);
+		border-radius: 3px;
+	}
+	.merge-branches,
+	.merge-leaves {
+		display: grid;
+		grid-template-columns: repeat(2, 1fr);
+		text-align: center;
+		gap: 16px;
+	}
+	.merge-leaves {
+		grid-template-columns: repeat(4, 1fr);
+		gap: 8px;
+	}
+	.merge-branches::before,
+	.merge-leaves::before {
+		content: "";
+		position: absolute;
+		top: 0;
+		left: 24%;
+		right: 24%;
+		height: 6px;
+		border: 1px solid var(--paper-line);
+		border-bottom: 0;
+	}
+	.merge-tree-row:not(.merge-leaves) span::after {
+		content: "";
+		position: absolute;
+		height: 6px;
+		bottom: 0;
+		left: 50%;
+		border-left: 1px solid var(--paper-line);
+	}
+	.merge-branches span:first-child::after { left: 24%; }
+	.merge-branches span:last-child::after { left: 76%; }
+	.merge-leaves::before { left: 12%; right: 64%; }
+	.merge-leaves::after {
+		content: "";
+		position: absolute;
+		top: 0;
+		left: 64%;
+		right: 12%;
+		height: 6px;
+		border: 1px solid var(--paper-line);
+		border-bottom: 0;
+	}
+	.merge-lab[data-stage="0"] [data-level="0"] span,
+	.merge-lab[data-stage="1"] [data-level="1"] span,
+	.merge-lab[data-stage="2"] [data-level="2"] span {
+		color: var(--color-accent);
+		background: color-mix(in srgb, var(--color-accent) 6%, transparent);
+		border-color: currentColor;
+	}
+	.merge-workbench {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: .5rem;
+		margin-inline: auto;
+		max-width: 25rem;
+	}
+	.merge-lane {
+		min-width: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: .5rem;
+	}
+	.merge-label {
+		display: block;
+		font-size: 0.75rem;
+		color: var(--color-muted);
+		margin-bottom: 0;
+	}
+	.merge-items {
+		display: flex;
+		gap: 6px;
+		align-items: center;
+		min-height: 44px;
+	}
+	.merge-lab :global(.merge-tile) {
+		display: inline-flex;
+		flex: 0 0 38px;
+		width: 42px;
+		height: 38px;
+		align-items: center;
+		justify-content: center;
+		border: 1px solid var(--paper-line);
+		border-radius: 4px;
+		font: 1.125rem var(--font-mono);
+	}
+	.merge-lab :global(.merge-star) {
+		color: var(--color-accent-2);
+		border-color: currentColor;
+	}
+	.merge-lab :global(.merge-empty) {
+		color: var(--color-muted);
+		font-size: 0.8125rem;
+	}
+	.merge-result {
+		grid-column: 1 / -1;
+	}
+	.merge-lab[data-meeting] .merge-lane:not(.merge-result) :global(.merge-tile) {
+		color: var(--color-accent);
+		border-color: currentColor;
+	}
+	.merge-lab[data-stage="5"] .merge-result {
+		color: var(--color-accent);
+	}
+	.merge-narration {
+		display: flex;
+		align-items: baseline;
+		gap: .875rem;
+		min-height: 4.5rem;
+		margin-top: .875rem;
+		border-top: 1px solid var(--paper-line);
+		padding-top: .875rem;
+	}
+	.merge-narration p {
+		margin: 0;
+		font-size: 0.9375rem;
+		line-height: 1.75;
+	}
+	.merge-rule {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px 18px;
+		margin: 0;
+		padding: 0 0 6px;
+		border: 0;
+	}
+	.merge-rule legend {
+		font-size: 0.8125rem;
+		color: var(--color-muted);
+		padding: 0;
+		margin-bottom: 0;
+	}
+	.merge-rule label {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		cursor: pointer;
+		min-height: 44px;
+		font-size: 0.875rem;
+	}
+	.merge-rule input {
+		accent-color: var(--color-accent);
+		width: 16px;
+		height: 16px;
+	}
+	.merge-rule code {
+		font: 1rem var(--font-mono);
+	}
+	.merge-actions {
+		border-top: 1px solid var(--paper-line);
+		padding-top: .5rem;
+		display: flex;
+		justify-content: space-between;
+		gap: 12px;
+		flex-wrap: wrap;
+	}
+	.merge-paging,
+	.merge-jumps {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+	.merge-actions button {
+		appearance: none;
+		border: 1px solid var(--paper-line);
+		background: transparent;
+		color: var(--color-global-text);
+		border-radius: 4px;
+		min-height: 44px;
+		padding: 8px 12px;
+		font: inherit;
+		font-size: 0.8125rem;
+		cursor: pointer;
+	}
+	.merge-jumps button {
+		border-color: transparent;
+		padding-inline: 8px;
+		text-decoration: underline;
+		text-underline-offset: 4px;
+	}
+	.merge-actions button:hover:enabled {
+		color: var(--color-accent);
+		border-color: currentColor;
+	}
+	.merge-actions button:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+	.merge-lab button:focus-visible,
+	.merge-lab input:focus-visible {
+		outline: 2px solid var(--color-accent);
+		outline-offset: 3px;
+	}
+	.merge-fallback {
+		font-size: 0.875rem;
+		color: var(--color-muted);
+	}
+	@media (max-width: 400px) {
+		.merge-narration { min-height: 5rem; }
+		.merge-tree {
+			font-size: 0.875rem;
+		}
+		.merge-actions {
+			gap: 8px;
+		}
+		.merge-jumps {
+			gap: 0;
+		}
+	}
+	@media (scripting: none) {
+		.merge-actions, .merge-rule { display: none; }
+	}
+</style>

@@ -29,4 +29,4 @@ draft: false
 
 最后上场的机器狗还是跟学校另一支队借的。那一趟跑了 97 分，拿了全国三等奖。
 
-[比赛主页](https://aistudio.baidu.com/competition/detail/771/0/introduction) · [线上打榜复盘](https://github.com/sixteeeenTang/Self-reflection/blob/main/summary/2023百度飞桨打榜赛——飞桨小汪赛道总结.md) · [区域赛复盘](https://github.com/sixteeeenTang/Self-reflection/blob/main/summary/2023百度飞桨区域赛——飞桨小汪赛道总结.md) · [三年后再读](/notes/2026-12-12-rereading-competition-notes/)
+[比赛主页](https://aistudio.baidu.com/competition/detail/771/0/introduction) · [试试让小汪拐弯](/lab/#dog) · [线上打榜复盘](https://github.com/sixteeeenTang/Self-reflection/blob/main/summary/2023百度飞桨打榜赛——飞桨小汪赛道总结.md) · [区域赛复盘](https://github.com/sixteeeenTang/Self-reflection/blob/main/summary/2023百度飞桨区域赛——飞桨小汪赛道总结.md) · [三年后再读](/notes/2026-12-12-rereading-competition-notes/)

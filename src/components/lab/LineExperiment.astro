@@ -1,0 +1,233 @@
+---
+import { getImage } from "astro:assets";
+import straight from "@/assets/notes/paddle-dog-straight.png";
+import turn from "@/assets/notes/paddle-dog-turn.png";
+import { sampleHeight, sampleWidth } from "@/utils/lineTracking";
+
+const frames = await Promise.all(
+	[turn, straight].map((src) => getImage({ src, width: 480, format: "webp", quality: 82 })),
+);
+---
+<line-experiment data-turn={frames[0]?.src} data-straight={frames[1]?.src}>
+	<div class="tools">
+		<fieldset>
+			<legend class="sr-only">选择巡线画面</legend>
+			<label><input type="radio" name="camera" value="turn" checked /> 左弯</label>
+			<label><input type="radio" name="camera" value="straight" /> 直道</label>
+		</fieldset>
+		<button type="button" data-defaults>重置参数</button>
+	</div>
+	<div class="frames">
+		<figure>
+			<div class="viewport"><img width="480" height="310" alt="小汪下巴摄像头拍到的赛道，青色是当年程序标出的黑线。" decoding="async" /></div>
+			<figcaption>当年的巡线截图</figcaption>
+		</figure>
+		<figure>
+			<div class="viewport" data-mask>
+				<canvas width={sampleWidth} height={sampleHeight} aria-label="二值图里白色是深色像素，横带是当前取样区，虚线是车身基准线。"></canvas>
+				<div class="guide" aria-hidden="true"></div>
+				<div class="strip" aria-hidden="true"></div>
+				<div class="dot" aria-hidden="true" hidden></div>
+			</div>
+			<figcaption>这次算出的二值图</figcaption>
+		</figure>
+	</div>
+	<noscript><img src={frames[0]?.src} alt="下巴摄像头中的左弯" />打开 JavaScript 可以试着调整取样位置。</noscript>
+	<div class="result" role="status" aria-live="polite">
+		<strong data-direction>正在准备画面…</strong>
+		<span data-offset></span>
+		<span class="dial" aria-hidden="true"><i></i></span>
+	</div>
+	<div class="tuning">
+		<label>黑线阈值 <input type="range" name="threshold" min="0" max="255" value="80" /><output>80</output></label>
+		<label>取样位置 <input type="range" name="band" min="0" max="100" value="33" /><output>自动</output></label>
+		<label>基准线 <input type="range" name="reference" min="30" max="70" value="50" /><output>50%</output></label>
+		<label>转向系数 <input type="range" name="gain" min="0" max="2.5" step="0.1" value="1.5" /><output>1.5</output></label>
+		<label class="auto"><input type="checkbox" name="auto" checked /> 自动选择取样区</label>
+	</div>
+	<p class="key">白色标出可能的黑线。黄点是取样区里的线段中心，离虚线越远，小汪拐得越多。</p>
+	<details>
+		<summary>为什么有时连小汪的腿也算进去了？</summary>
+		<p>摄像头朝下，画面里还有腿和影子。只按深浅找黑线，确实容易把它们也算进去。试试把取样位置拖到底部，再调高阈值。</p>
+		<p>当年的程序先看画面顶部 40 行，没找到线再往下看到第 300 行。实验按比例保留了这两个区域。拖动取样位置会改用一条窄带，从上到下移动。</p>
+		<p>我手上这两张截图已经画过青色标记。这里用红色通道近似判断深浅，在取样区里找最宽的连续暗带。用它的中心相对基准线的偏移量，除以半幅宽再乘转向系数，结果限制在 −1 到 1 之间，绝对值小于 0.08 算直行。这个数只用来演示转向。</p>
+	</details>
+</line-experiment>
+
+<script>
+	import { sampleBrightness, sampleHeight, sampleWidth, scanLine, steering } from "@/utils/lineTracking";
+
+	class LineExperiment extends HTMLElement {
+		#observer?: IntersectionObserver;
+		#stop?: AbortController;
+
+		connectedCallback() {
+			this.#stop?.abort();
+			this.#observer?.disconnect();
+			this.#stop = new AbortController();
+			const { signal } = this.#stop;
+			if (!("IntersectionObserver" in window)) {
+				this.start(signal);
+				return;
+			}
+			this.#observer = new IntersectionObserver((entries, observer) => {
+				if (signal.aborted || !entries.some(entry => entry.isIntersecting)) return;
+				observer.disconnect();
+				this.start(signal);
+			});
+			this.#observer.observe(this);
+		}
+
+		disconnectedCallback() {
+			this.#observer?.disconnect();
+			this.#stop?.abort();
+		}
+
+		private start(signal: AbortSignal) {
+			const image = this.querySelector("img")!;
+			const mask = this.querySelector<HTMLElement>("[data-mask]")!;
+			const canvas = this.querySelector("canvas")!;
+			const ctx = canvas.getContext("2d", { willReadFrequently: true });
+			const direction = this.querySelector<HTMLElement>("[data-direction]")!;
+			const offset = this.querySelector<HTMLElement>("[data-offset]")!;
+			const dot = this.querySelector<HTMLElement>(".dot")!;
+			const dial = this.querySelector<HTMLElement>(".dial")!;
+			const inputs = (name: string) => this.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+			const band = inputs("band");
+			const auto = inputs("auto");
+			const sliders = this.querySelectorAll<HTMLInputElement>('input[type="range"]');
+			if (!ctx) {
+				image.src = this.dataset.turn!;
+				direction.textContent = "当前浏览器无法绘制二值图";
+				return;
+			}
+			const bitmap = ctx.createImageData(sampleWidth, sampleHeight);
+			let pixels: Uint8Array | undefined;
+			let lastThreshold = -1;
+			let scheduled = 0;
+			const draw = () => {
+				scheduled = 0;
+				if (!pixels || document.hidden) return;
+				const threshold = inputs("threshold").valueAsNumber;
+				const reference = inputs("reference").valueAsNumber;
+				const gain = inputs("gain").valueAsNumber;
+				// 只有换图或调阈值才需重新写入像素。其余参数只改标记和数字。
+				if (threshold !== lastThreshold) {
+					for (let i = 0; i < pixels.length; i++) {
+						const shade = pixels[i]! <= threshold ? 246 : 34;
+						const k = i * 4;
+						bitmap.data[k] = bitmap.data[k+1] = bitmap.data[k+2] = shade;
+						bitmap.data[k+3] = 255;
+					}
+					ctx.putImageData(bitmap, 0, 0);
+					lastThreshold = threshold;
+				}
+				const { area, line } = scanLine(pixels, threshold, auto.checked ? null : band.valueAsNumber);
+				const answer = steering(line, reference, gain);
+				if (auto.checked) band.value = String(Math.round((area.top + area.end) * 50 / sampleHeight));
+				for (const slider of sliders) {
+					const value = slider === band && auto.checked ? "自动" :
+						slider.value + (["band", "reference"].includes(slider.name) ? "%" : "");
+					slider.parentElement!.querySelector("output")!.value = value;
+					slider.setAttribute("aria-valuetext", value);
+				}
+				mask.style.setProperty("--start", area.top * 100 / sampleHeight + "%");
+				mask.style.setProperty("--height", (area.end - area.top) * 100 / sampleHeight + "%");
+				mask.style.setProperty("--reference", reference + "%");
+				dot.hidden = !answer;
+				dial.hidden = !answer;
+				if (!answer) {
+					direction.textContent = "没找到清晰的线";
+					offset.textContent = "试试调阈值或取样位置";
+					return;
+				}
+				dot.style.left = answer.center * 100 + "%";
+				direction.textContent = answer.direction;
+				offset.textContent = "转向量 " + (answer.output > 0 ? "+" : "") + answer.output.toFixed(2);
+				dial.style.setProperty("--needle", (answer.output + 1) * 50 + "%");
+			};
+			const schedule = () => {
+				if (pixels && !document.hidden && !scheduled) scheduled = requestAnimationFrame(draw);
+			};
+			const cancel = () => {
+				cancelAnimationFrame(scheduled);
+				scheduled = 0;
+			};
+			signal.addEventListener("abort", cancel, { once: true });
+			document.addEventListener("visibilitychange", () => document.hidden ? cancel() : schedule(), { signal });
+
+			image.addEventListener("load", () => {
+				ctx.drawImage(image, 0, 0, sampleWidth, sampleHeight);
+				pixels = sampleBrightness(ctx.getImageData(0, 0, sampleWidth, sampleHeight).data);
+				lastThreshold = -1;
+
+				schedule();
+			}, { signal });
+			image.addEventListener("error", () => {
+				direction.textContent = "图片加载失败，切换画面再试一次。";
+			}, { signal });
+			const changeCamera = () => {
+				pixels = undefined;
+				ctx.clearRect(0, 0, sampleWidth, sampleHeight);
+				dot.hidden = dial.hidden = true;
+				direction.textContent = "正在准备画面…";
+				offset.textContent = "";
+				image.src = this.querySelector<HTMLInputElement>('input[name="camera"]:checked')!.value === "turn"
+					? this.dataset.turn! : this.dataset.straight!;
+			};
+			this.addEventListener("input", (event) => {
+				if (event.target === band) auto.checked = false;
+				if (event.target instanceof HTMLInputElement && event.target.name === "camera") changeCamera();
+				else schedule();
+			}, { signal });
+			this.querySelector("[data-defaults]")!.addEventListener("click", () => {
+				for (const slider of sliders) slider.value = slider.defaultValue;
+				auto.checked = true;
+				schedule();
+			}, { signal });
+			changeCamera();
+		}
+	}
+	customElements.define("line-experiment", LineExperiment);
+</script>
+<style>
+	line-experiment { display: block; margin-top: 1rem; font-size: .9375rem; }
+	.tools, fieldset, label, .result { display: flex; gap: 1rem; align-items: center; }
+	.tools { justify-content: space-between; margin-bottom: .5rem; }
+	label, button, summary, input { cursor: pointer; }
+	label, button, summary { min-height: 2.75rem; }
+	label { gap: .4rem; }
+	button { color: var(--color-accent); font-size: .875rem; }
+	.frames { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(.5rem, 2vw, 1.5rem); }
+	.viewport { position: relative; aspect-ratio: 192/124; background: var(--paper-line); border-radius: 4px; overflow: hidden; }
+	img, canvas { width: 100%; height: 100%; object-fit: fill; }
+	img:not([src]) { visibility: hidden; }
+	figcaption { text-align: center; margin-top: .4rem; color: var(--color-muted); font-size: .8125rem; }
+	.guide, .strip, .dot { position: absolute; pointer-events: none; }
+	.guide { inset-block: 0; left: var(--reference); border-left: 2px dashed #ff6651; }
+	.strip { inset-inline: 0; top: var(--start); height: var(--height); border-block: 1px solid #18a9b5; background: #18a9b52b; }
+	.dot { top: calc(var(--start) + var(--height) / 2); transform: translate(-50%, -50%); width: .75rem; height: .75rem; border-radius: 50%; background: #ffca2c; border: 2px solid #302304; }
+	.result { padding: .75rem 0; margin-block: .25rem .5rem; border-block: 1px solid var(--paper-line); font-size: .875rem; }
+	.result strong { font-size: 1.125rem; }
+	.result span, output { font-variant-numeric: tabular-nums; }
+	.dial { position: relative; flex: 1; height: 4px; background: var(--paper-line); border-radius: 2px; }
+	.dial::before, .dial i { position: absolute; top: 50%; transform: translate(-50%, -50%); }
+	.dial::before { content: ""; left: 50%; height: 12px; border-left: 1px solid var(--color-muted); }
+	.dial i { left: var(--needle); width: .625rem; height: .625rem; background: var(--color-accent); border-radius: 50%; }
+	.tuning { display: grid; grid-template-columns: 1fr 1fr; gap: 0 2rem; }
+	.tuning label:not(.auto) { display: grid; grid-template-columns: 4.5rem 1fr 3rem; gap: .5rem; font-size: .875rem; }
+	input[type=range] { width: 100%; min-width: 0; height: 2.75rem; }
+	output { font-family: var(--font-mono); text-align: end; }
+	.auto { grid-column: 1/-1; font-size: .875rem; }
+	.key, details { color: var(--color-muted); font-size: .875rem; line-height: 1.8; }
+	summary { padding-block: .65rem; }
+	details p { margin-top: .5rem; }
+	@media (width < 40rem) {
+		.tuning { grid-template-columns: 1fr; }
+		.result { gap: .65rem; }
+		.result strong { font-size: 1rem; }
+	}
+	@media (scripting: none) {
+		.tools, .frames, .tuning, .result, .key { display: none; }
+	}
+</style>

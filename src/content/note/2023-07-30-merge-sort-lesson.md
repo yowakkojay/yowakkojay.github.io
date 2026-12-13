@@ -23,4 +23,4 @@ draft: false
 
 ![《分治法的妙用——归并排序》微课封面](../../assets/notes/merge-sort-lesson.jpg)
 
-[第 16 届比赛介绍](https://jsjds.blcu.edu.cn/info/1043/2604.htm) · [去 B 站看微课](https://www.bilibili.com/video/BV1cV4y1B7NC/) · [当时写的复盘](https://github.com/sixteeeenTang/Self-reflection/blob/main/summary/2023年计算机设计大赛微课赛道反思.md) · [三年后再读](/notes/2026-12-12-rereading-competition-notes/)
+[第 16 届比赛介绍](https://jsjds.blcu.edu.cn/info/1043/2604.htm) · [动手排一遍](/lab/#merge) · [去 B 站看微课](https://www.bilibili.com/video/BV1cV4y1B7NC/) · [当时写的复盘](https://github.com/sixteeeenTang/Self-reflection/blob/main/summary/2023年计算机设计大赛微课赛道反思.md) · [三年后再读](/notes/2026-12-12-rereading-competition-notes/)
