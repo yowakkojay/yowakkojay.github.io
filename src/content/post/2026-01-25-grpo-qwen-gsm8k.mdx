@@ -11,11 +11,14 @@ tags:
   - pytorch
 ---
 
+import Experiment from "@/components/lab/Experiment.astro";
+import RewardExperiment from "@/components/lab/RewardExperiment.astro";
+
 ## 背景
 
 后训练之——强化学习，用qwen2.5-0.5b、qwen2.5-3b、qwen2.5-7b，在gsm8k上进行GRPO。
 
-想先看看奖励怎么影响组内优势，可以去[给同一道题的四个回答打个分](/lab/#grpo)。
+有次训练，奖励一直卡在 0.1。想知道这 0.1 分有什么影响，可以先[给同一道题的四个回答打打分](#grpo)。
 
 ## 环境
 
@@ -140,6 +143,10 @@ def reward_func(completions, ground_truth, **kwargs):
 *两张图放在一起看，reward 停在 0.1 的同时，loss 也变成了一条零线。*
 
 reward会收敛到0.1，Loss变为0，陷入到了一种叫做奖励陷阱（Reward Trap）的问题中。在GRPO中由于是依赖组内的相对优势，公式可以看作是$A = \frac{R - mean(R)}{std(R)}$。由于0.5b的模型学习能力有限，gsm8k对他来说应该是太难了，但是学习输出boxed的格式对他来说比较容易，所以组内可以就都摆烂了，感觉像是大家都学不会而且既然都有0.1了就别卷了，大家都来躺平。
+
+<Experiment id="grpo" title="每条都给 0.1 分，会怎样？" hint="点一下「全部同分」，再试试只给答对的那条加点分。">
+  <RewardExperiment />
+</Experiment>
 
 ### 3) 0.5B：继续降低格式奖励
 

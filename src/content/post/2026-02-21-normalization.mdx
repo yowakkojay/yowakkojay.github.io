@@ -11,6 +11,9 @@ tags:
   - llm
 ---
 
+import Experiment from "@/components/lab/Experiment.astro";
+import NormalizationExperiment from "@/components/lab/NormalizationExperiment.astro";
+
 简单来说，归一化就是**把数据通过某种算法，缩放到一个特定的范围（通常是 0 到 1，或者均值为 0、方差为 1）**。
 
 ## 一、什么是归一化 (Normalization)？
@@ -23,11 +26,11 @@ tags:
 
 面积和房间数的取值范围相差很大。用同一个学习率更新两个参数时，沿一个方向迈一步可能已经跨过了谷底，沿另一个方向却只走了一点点。
 
-我拿两个互不相关的特征做了个小实验。下图里，空心点是起点，实心点是走了 12 步后的位置。左边的路线来回拐了好几次，右边把两个特征都标准化后，路线就直了。
+我用两个互不相关的特征跑了 12 步梯度下降。左图里，路线来回拐了好几次。把两个特征都标准化后再跑，路线就直了。
 
-<img src="/images/normalization-descent.svg" width="1296" height="620" alt="梯度下降的 12 步。左图沿狭长的椭圆等高线左右折返，右图沿圆的半径直奔中心。" />
-
-可以去[实验室拖动步数](/lab/#descent)，看看第一步就走出了多大的差别。
+<Experiment id="descent" title="梯度下降为什么会走折线？" open>
+  <NormalizationExperiment kind="descent" />
+</Experiment>
 
 #### （1）归一化的作用
 1. 加速收敛：减小特征尺度差异，有时能让损失函数的等高线更接近圆形，减少梯度下降时的来回振荡。
@@ -137,11 +140,13 @@ print(np.abs(normalized_manual - normalized_sklearn))
 
 ## 二、深度学习中的两大归一化技术
 
-想先看个例子的话，去[改一下矩阵左上角的数](/lab/#layers)，看看 BN 和 LN 分别影响哪一行、哪一列。
-
 在深度神经网络中，我们不仅要对输入数据做归一化，还需要对**中间层的输出**做归一化。因为随着网络层数的加深，每一层的参数变动会导致下一层输入的分布发生剧烈变化（这被称为 Internal Covariate Shift）。
 
 这就引出了 **Batch Normalization (BN)** 和 **Layer Normalization (LN)**。它们的核心区别在于：**计算均值 $\mu$ 和方差 $\sigma$ 的维度不同。**
+
+<Experiment id="layers" title="改一个数，谁会跟着变？">
+  <NormalizationExperiment kind="layers" />
+</Experiment>
 
 为了方便理解，假设我们的输入数据是一个立方体 $[N, C, H, W]$（对于图像）或者二维矩阵 $[N, D]$（对于NLP）。
 

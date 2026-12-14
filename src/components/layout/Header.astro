@@ -43,7 +43,6 @@ import { menuLinks, siteConfig } from "@/site.config";
 				<a
 					aria-current={(link.path === "/" ? Astro.url.pathname === "/" : Astro.url.pathname.startsWith(link.path)) ? "page" : undefined}
 					href={link.path}
-					data-astro-prefetch={link.path === "/lab/" ? "false" : undefined}
 					draggable="false"
 					>
 						<Icon aria-hidden="true" class="glass-nav-icon" name={link.icon} />

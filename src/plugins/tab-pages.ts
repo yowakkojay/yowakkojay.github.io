@@ -14,8 +14,7 @@ export const tabPages: AstroIntegration = {
 			const headers: Record<string, string> = {};
 			const bodies: Record<string, string> = {};
 			for (const { path } of menuLinks) {
-				// 实验室按需打开，其他页面的预取包不携带五组实验。
-				if (path === "/lab/" || !published.has(path)) continue;
+				if (!published.has(path)) continue;
 				const url = new URL(`.${path}index.html`, dir);
 				const html = await readFile(url, "utf8");
 				const split = html.indexOf("<main");

@@ -54,11 +54,6 @@ export const menuLinks: { path: string; title: string; icon: string }[] = [
 		icon: "mdi:notebook-outline",
 	},
 	{
-		path: "/lab/",
-		title: "实验室",
-		icon: "mdi:flask-outline",
-	},
-	{
 		path: "/about/",
 		title: "关于",
 		icon: "mdi:account-circle-outline",

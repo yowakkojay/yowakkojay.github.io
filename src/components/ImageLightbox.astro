@@ -113,7 +113,7 @@
 			restoreLightbox();
 		};
 		document.querySelectorAll<HTMLImageElement>(".prose img").forEach((img) => {
-			if (img.closest("a")) return; // 跳过链接里的图（如 wandb 徽章），保留跳转行为
+			if (img.closest("a, [data-experiment]")) return; // 链接与互动示例保留自己的操作
 			if (img.closest("[data-note-body]")) {
 				const expand = document.createElement("button");
 				expand.type = "button";

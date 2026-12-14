@@ -11,14 +11,14 @@ test("补记月份仅从正文开头的有效补写栏提取", () => {
 });
 
 test("四篇比赛手记沿用原始补写日期", () => {
-	for (const slug of [
-		"2023-07-30-merge-sort-lesson",
-		"2023-08-06-paddle-dog",
-		"2023-10-15-robocup-jinjiang",
-		"2024-08-22-smart-car",
+	for (const file of [
+		"2023-07-30-merge-sort-lesson.mdx",
+		"2023-08-06-paddle-dog.mdx",
+		"2023-10-15-robocup-jinjiang.md",
+		"2024-08-22-smart-car.md",
 	]) {
-		const source = readFileSync(new URL(`../src/content/note/${slug}.md`, import.meta.url), "utf8");
+		const source = readFileSync(new URL(`../src/content/note/${file}`, import.meta.url), "utf8");
 		const body = source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/u, "");
-		assert.equal(openingAddendumMonth(body), "2026-12", slug);
+		assert.equal(openingAddendumMonth(body), "2026-12", file);
 	}
 });

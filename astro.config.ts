@@ -25,7 +25,13 @@ export default defineConfig({
 	image: {
 		domains: ["webmention.io"],
 	},
-	integrations: [expressiveCode(expressiveCodeOptions), icon(), sitemap(), mdx(), tabPages],
+	integrations: [
+		expressiveCode(expressiveCodeOptions),
+		icon(),
+		sitemap({ filter: (page) => new URL(page).pathname !== "/lab/" }),
+		mdx(),
+		tabPages,
+	],
 	markdown: {
 		processor: unified({
 			rehypePlugins: [

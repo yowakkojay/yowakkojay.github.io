@@ -100,9 +100,9 @@ pinned: false
 
 首页的「第一次来？」在 `src/pages/index.astro` 的 `firstReads` 中维护，关于页的项目时间线在 `src/pages/about.astro` 的 `timeline` 中维护。两边都只展示已发布的内容。时间线里的 `date` 填实际参加比赛的年月。
 
-实验室在 `/lab/`，五个实验可直接链接到 `#descent`、`#layers`、`#merge`、`#dog` 和 `#grpo`。梯度下降插图和交互实验共用 `src/utils/descentDiagram.ts` 和 `src/utils/normalization.ts`。归并排序、机器狗巡线和组内奖励的组件位于 `src/components/lab/`，计算逻辑位于 `src/utils/`，可用 `npm test` 核对计算。
+互动示例写在对应的 `.mdx` 正文中。归一化一文有 `#descent` 和 `#layers`，GRPO 一文有 `#grpo`，归并排序和机器狗两条手记各有 `#merge` 和 `#dog`。分享文章链接时带上锚点，就能直接展开示例。原有 `/lab/` 链接会跳转到相应位置。
 
-实验室不进入手机端预取包。巡线示例用两张带标记的历史截图，进入视口才请求当前图片，切换画面后再取另一张。二值化固定在 192 × 124 像素，连续输入合并为每帧至多一次更新，页面隐藏或离开时取消待处理任务。
+在 `.mdx` 中按需导入 `src/components/lab/` 下的 `Experiment.astro` 和具体的实验组件。默认收起，给 `<Experiment>` 加上 `open` 可以让插图随正文显示。计算逻辑位于 `src/utils/`，用 `npm test` 校验。巡线示例展开并进入视口后才加载当前截图，切换画面后再取另一张。二值化固定在 192 × 124 像素，连续输入合并为每帧至多一次更新，页面隐藏或离开时取消待处理任务。
 
 ```md
 :::addendum[2026 年 12 月补写]

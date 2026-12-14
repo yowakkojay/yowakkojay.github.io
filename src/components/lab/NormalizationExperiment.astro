@@ -1,0 +1,145 @@
+---
+import { descentDiagram } from "@/utils/descentDiagram";
+import {
+	firstValue,
+	initialSteps,
+	layerExample,
+	layers,
+	learningRate,
+} from "@/utils/normalization";
+
+interface Props {
+	kind: "descent" | "layers";
+}
+const { kind } = Astro.props;
+const example = layerExample(firstValue, "BN");
+---
+<div class="normalization-experiment" data-normalization-experiment={kind}>
+	{kind === "descent" ? <>
+		<p>两次都从左上角出发，学习率都是 {learningRate}。把步数拖回 0，再往前走几步，看看哪边先越过竖虚线。</p>
+		<figure>
+			<div class="diagram" set:html={descentDiagram()} />
+			<figcaption>空心点是起点，实心点是当前位置。两条虚线的交点是最低点。</figcaption>
+		</figure>
+		<div class="controls">
+			<label for="steps">走了 <output for="steps">{initialSteps}</output> 步</label>
+			<input type="range" id="steps" min="0" max="40" value={initialSteps} />
+			<button type="button" data-reset>回到起点</button>
+		</div>
+		<details>
+			<summary>这两条路线怎么算的？</summary>
+			<p>假设两个特征都已中心化，彼此不相关，方差分别是 10 和 0.4。用 x、y 表示参数离最优值的偏差，平方损失去掉常数项后是 (10x² + 0.4y²) / 2，标准化后是 (x² + y²) / 2。</p>
+			<p>两张图各自在自己的坐标系里从 (−0.72, 0.84) 出发。每走一步，左图的 x 乘以 −0.8，y 乘以 0.928。右图的 x 和 y 都乘以 0.82。实际数据里，特征还可能有关联，标准化后等高线也可能仍是椭圆。</p>
+		</details>
+	</> : <>
+		<p>每行是一个样本，每列是一个特征。改左上角的数，看看输出里哪些位置跟着变，再换一种算法试试。</p>
+		<fieldset class="modes">
+			<legend class="sr-only">选择归一化方法</legend>
+			{layers.map(mode => <label><input name="layer" type="radio" value={mode} checked={mode === "BN"} /> {mode}</label>)}
+		</fieldset>
+		<div class="matrices" data-pagefind-ignore>
+			{(["input", "output"] as const).map(key => <table data-matrix={key}>
+				<caption>{key === "input" ? "输入" : "输出"}</caption>
+				<tbody>{example[key].map(row => <tr>{row.map((value, i) => <td class:list={{ group: i === 0 }}>{key === "input" ? value : value.toFixed(2)}</td>)}</tr>)}</tbody>
+			</table>)}
+		</div>
+		<div class="controls">
+			<label for="first">左上角 <output for="first">{firstValue}</output></label>
+			<input id="first" type="range" min="-8" max="12" value={firstValue} />
+			<button type="button" data-reset>重置</button>
+		</div>
+		<div aria-live="polite">
+			<p data-rule="BN">BN 按列计算。训练时，同一列里的三个样本共用一组均值和方差，所以另外两个样本的输出也可能跟着变。</p>
+			<p data-rule="LN" hidden>LN 按行计算。第一行的四个特征一起算均值和方差，其他样本不受影响。</p>
+			<p data-rule="RMSNorm" hidden>RMSNorm 也按行计算，直接除以这一行的均方根，省去了减均值这一步。看看第一行还有几个负数。</p>
+		</div>
+		<p class="fine">高亮标出和左上角一起参与计算的数。这里省略仿射变换，开平方前加上 0.00001，结果保留两位小数。</p>
+	</>}
+	<noscript><p class="fine">打开 JavaScript 可以调整实验参数。</p></noscript>
+</div>
+<script>
+	import { layerExample, layers, plotPoints, surfaces, type Layer } from "@/utils/normalization";
+
+	function initializeNormalization() {
+		for (const root of document.querySelectorAll<HTMLElement>("[data-normalization-experiment]")) {
+			const reset = root.querySelector<HTMLButtonElement>("[data-reset]")!;
+			const steps = root.querySelector<HTMLInputElement>("#steps");
+			if (steps) {
+				const render = () => {
+					root.querySelector<HTMLOutputElement>("output[for=steps]")!.value = steps.value;
+					root.querySelectorAll<SVGSVGElement>("[data-plot]").forEach((svg, i) => {
+						const points = plotPoints(surfaces[i]!, steps.valueAsNumber);
+						svg.querySelector("polyline")!.setAttribute("points", points.map(p => `${p.cx},${p.cy}`).join(" "));
+						const end = points.at(-1)!;
+						const dot = svg.querySelector("[data-end]")!;
+						dot.setAttribute("cx", end.cx);
+						dot.setAttribute("cy", end.cy);
+					});
+				};
+				steps.oninput = render;
+				reset.onclick = () => { steps.value = steps.min; render(); };
+				render();
+				continue;
+			}
+			const first = root.querySelector<HTMLInputElement>("#first");
+			if (!first) continue;
+			const radios = [...root.querySelectorAll<HTMLInputElement>("input[name=layer]")];
+			const render = () => {
+				const mode = radios.find(radio => radio.checked)!.value as Layer;
+				const values = layerExample(first.valueAsNumber, mode);
+				root.querySelector<HTMLOutputElement>("output[for=first]")!.value = first.value;
+				for (const key of ["input", "output"] as const) {
+					root.querySelectorAll<HTMLTableRowElement>(`[data-matrix="${key}"] tr`).forEach((row, i) => {
+						[...row.cells].forEach((cell, j) => {
+							cell.classList.toggle("group", mode === "BN" ? j === 0 : i === 0);
+							cell.textContent = values[key][i]![j]!.toFixed(key === "input" ? 0 : 2);
+						});
+					});
+				}
+				for (const rule of root.querySelectorAll<HTMLElement>("[data-rule]")) rule.hidden = rule.dataset.rule !== mode;
+			};
+			first.oninput = render;
+			for (const radio of radios) radio.onchange = render;
+			reset.onclick = () => {
+				first.value = first.defaultValue;
+				for (const radio of radios) radio.checked = radio.value === layers[0];
+				render();
+			};
+			render();
+		}
+	}
+	document.addEventListener("astro:page-load", initializeNormalization);
+</script>
+<style>
+	.normalization-experiment { min-width: 0; font-size: .9375rem; line-height: 1.85; }
+	p { margin-block: .75rem; overflow-wrap: anywhere; }
+	figure { margin: 1.25rem 0 .75rem; }
+	.diagram { --ink: var(--color-accent); --paper: var(--color-global-bg); }
+	.diagram :global(svg[role]) { display: block; width: 100%; height: auto; }
+	figcaption, .fine, details { color: var(--color-muted); font-size: .875rem; line-height: 1.75; }
+	figcaption { margin-top: .5rem; }
+	summary { cursor: pointer; min-height: 44px; padding-block: .65rem; text-decoration: underline; text-underline-offset: .25rem; }
+	details p { margin: 0 0 1rem; }
+	.controls, .modes { display: flex; align-items: center; gap: 1rem; font-size: .9375rem; }
+	.controls { margin-top: .75rem; }
+	.controls label, button { flex-shrink: 0; }
+	.controls output { color: var(--color-accent); display: inline-block; font-family: var(--font-mono); min-width: 2ch; text-align: right; }
+	label, input, button { cursor: pointer; }
+	button { min-height: 44px; color: var(--color-accent); font-size: .875rem; }
+	input[type=range] { min-width: 0; width: 100%; flex: 1; height: 44px; }
+	.modes { flex-wrap: wrap; margin-block: .75rem; padding: 0; border: 0; }
+	.modes label { display: flex; align-items: center; gap: .45rem; min-height: 44px; }
+	.matrices { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2rem; }
+	table { width: 100%; table-layout: fixed; border-collapse: collapse; font: .95rem/2.65 var(--font-mono); text-align: center; }
+	caption { font: .875rem/2 var(--font-sans); color: var(--color-muted); }
+	td { border: 1px solid var(--paper-line); padding: 0; }
+	td.group { background: color-mix(in srgb, var(--color-accent) 8%, transparent); color: var(--color-accent); font-weight: 600; }
+	@media (width < 40rem) {
+		.matrices { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+		table { line-height: 2.2; }
+		.controls { gap: .5rem; }
+	}
+	@media (scripting: none) {
+		.controls, .modes { display: none; }
+	}
+</style>

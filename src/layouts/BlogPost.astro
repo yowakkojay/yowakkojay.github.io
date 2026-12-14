@@ -146,22 +146,30 @@ const readingTime = `约 ${remarkPluginFrontmatter.readingTimeMinutes as number}
 		const { signal } = controller;
 		const mobile = window.matchMedia("(width < 48rem), (hover: none) and (pointer: coarse) and (height < 30rem)");
 		const nativeProgress = CSS.supports("animation-timeline", "scroll(root block)");
+		const visibleExperiments = new Set<Element>();
 		let headerVisible = true;
 		let readingDown = false;
 		let directionAnchor = window.scrollY;
 		const updateButton = () => {
 			const focused = scrollBtn.matches(":focus-visible");
-			const show = focused || (!headerVisible && (!mobile.matches || !readingDown));
+			const show = focused || (!headerVisible && (!mobile.matches || (!readingDown && !visibleExperiments.size)));
 			scrollBtn.dataset.show = String(show);
 			// 下滑时保留键盘入口，聚焦即显示；页首则跳过无用的回顶按钮。
 			scrollBtn.tabIndex = headerVisible && !focused ? -1 : 0;
 		};
-		const observer = new IntersectionObserver(([entry]) => {
-			if (!entry) return;
-			headerVisible = entry.isIntersecting;
+		// 小屏上给互动示例让出右下角，避免回顶按钮挡住滑块和读数。
+		const observer = new IntersectionObserver((entries) => {
+			for (const { target, isIntersecting } of entries) {
+				if (target === targetHeader) headerVisible = isIntersecting;
+				else if (isIntersecting) visibleExperiments.add(target);
+				else visibleExperiments.delete(target);
+			}
 			updateButton();
 		});
 		observer.observe(targetHeader);
+		for (const experiment of document.querySelectorAll("[data-reading-body] [data-experiment]")) {
+			observer.observe(experiment);
+		}
 		const onScroll = () => {
 			const y = Math.max(0, window.scrollY);
 			if (Math.abs(y - directionAnchor) >= 8) {

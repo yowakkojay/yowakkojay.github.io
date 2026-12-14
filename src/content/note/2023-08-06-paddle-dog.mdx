@@ -13,6 +13,9 @@ draft: false
 那会儿总觉得，花了多少工夫，就该拿到多好的成绩。现在回头看，确实有点学生思维。转念一想，我那时候可不就是个学生嘛。当时挺在意的那些事，这几年也慢慢释怀了。
 :::
 
+import Experiment from "@/components/lab/Experiment.astro";
+import LineExperiment from "@/components/lab/LineExperiment.astro";
+
 大二第一次打深度学习比赛，选了「中国软件杯」的飞桨小汪赛道。我主要负责整理训练数据，教模型认仪表、火点和安全帽。线上打榜，我们在 428 支队伍里排第 26，武科大校赛第 2。
 
 ![5 月 28 日，机器狗站在训练赛道旁，身后的墙上写着「武汉科技大学」。](../../assets/notes/paddle-dog-lab.jpg)
@@ -27,6 +30,10 @@ draft: false
 
 ![机器狗下巴上的摄像头拍到的巡线画面，青色标出了前方拐向左边的引导线。](../../assets/notes/paddle-dog-turn.png)
 
+<Experiment id="dog" title="小汪怎么知道该往左拐？" hint="还是上面这张图，把取样位置拖到 90%，看看小汪会往哪儿走。">
+  <LineExperiment />
+</Experiment>
+
 最后上场的机器狗还是跟学校另一支队借的。那一趟跑了 97 分，拿了全国三等奖。
 
-[比赛主页](https://aistudio.baidu.com/competition/detail/771/0/introduction) · [试试让小汪拐弯](/lab/#dog) · [线上打榜复盘](https://github.com/sixteeeenTang/Self-reflection/blob/main/summary/2023百度飞桨打榜赛——飞桨小汪赛道总结.md) · [区域赛复盘](https://github.com/sixteeeenTang/Self-reflection/blob/main/summary/2023百度飞桨区域赛——飞桨小汪赛道总结.md) · [三年后再读](/notes/2026-12-12-rereading-competition-notes/)
+[比赛主页](https://aistudio.baidu.com/competition/detail/771/0/introduction) · [线上打榜复盘](https://github.com/sixteeeenTang/Self-reflection/blob/main/summary/2023百度飞桨打榜赛——飞桨小汪赛道总结.md) · [区域赛复盘](https://github.com/sixteeeenTang/Self-reflection/blob/main/summary/2023百度飞桨区域赛——飞桨小汪赛道总结.md) · [三年后再读](/notes/2026-12-12-rereading-competition-notes/)
