@@ -1,0 +1,127 @@
+---
+import { rxrExamples } from "@/data/rxrExamples";
+---
+<div class="rxr-replay" data-rxr-replay>
+	<p class="intro">一个人指路，另一个人跟着走。拖动滑块，看看 RxR 里这三位真人走的路线。</p>
+	<div class="choices" role="group" aria-label="选择真人路线">
+		{rxrExamples.map((example, i) => <button type="button" data-rxr-case={i} aria-pressed={i === 0}>{example.title}</button>)}
+	</div>
+	{rxrExamples.map((example, i) => <section data-rxr-panel={i} hidden={i !== 0} aria-label={example.title}>
+		<p class="instruction">指令大意 · {example.instruction}</p>
+		<div class="routes" aria-label="视点序列对比">
+			{(["reference", "actual"] as const).map(kind => <div class="route">
+				<span class="route-label">{kind === "reference" ? "参考路线" : "真人路线"}</span>
+				<ol data-rxr-route={kind} aria-label={kind === "reference" ? "参考视点序列" : "真人视点序列"}>
+					{[...example[kind]].map((letter, index) => <li data-rxr-index={index} class:list={{ current: index === 0, goal: letter === example.reference.at(-1) }} aria-current={index === 0 ? "step" : undefined}><span>{letter}</span>{letter === example.reference.at(-1) && <small>目标</small>}</li>)}
+				</ol>
+			</div>)}
+		</div>
+		<p class="fine">同一个字母代表同一处。每走一次往右一格，距离有长有短。</p>
+		<div class="controls">
+			<button type="button" data-rxr-prev aria-label="回放上一步">←</button>
+			<label>移动 <output data-rxr-step>0</output> 次<input type="range" min="0" max={Math.max(example.reference.length, example.actual.length) - 1} value="0" aria-label="回放移动次数" /></label>
+			<button type="button" data-rxr-next aria-label="回放下一步">→</button>
+			<button type="button" data-rxr-end>看结果</button>
+		</div>
+		<p class="status" data-rxr-status aria-live="polite">从 A 出发，走到最后再看官方评分。</p>
+		<div data-rxr-result hidden>
+			<dl aria-label="官方完整轨迹评分">
+				<div><dt>SR</dt><dd>{example.sr}</dd></div>
+				<div><dt>NE</dt><dd>{example.ne.toFixed(2)}<small> 米</small></dd></div>
+				<div><dt>SPL</dt><dd>{example.spl.toFixed(2)}</dd></div>
+				<div><dt>nDTW</dt><dd>{example.ndtw.toFixed(2)}</dd></div>
+			</dl>
+			<p>{example.note}</p>
+
+		</div>
+	</section>)}
+	<details>
+		<summary>数据来源与处理</summary>
+		<p>数据来自 <a href="https://github.com/google-research-datasets/RxR">RxR（Ku et al., 2020）</a> 的 val_seen guide 与 follower 标注，记录 ID 为 100588、105595、110204，instruction_id 与 demonstration_id 在这三个例子中相同。</p>
+		<p>指令采用自行撰写的中文概括。参考路线的视点依次重编号为 A、B、C 等，参考路线外的视点按真人路线中首次出现的顺序接着编号。保留原始顺序与重复访问，评分取自官方标注，展示时四舍五入至两位小数。</p>
+		<p>标注采用 <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>。相关环境另见 <a href="https://kaldir.vc.in.tum.de/matterport/MP_TOS.pdf">Matterport3D 使用条款</a>。这里不使用原图、模型或场景资产，也不根据字母推断几何位置。</p>
+	</details>
+	<noscript><p>打开 JavaScript 即可切换路线并逐步回放。</p></noscript>
+</div>
+<script>
+	function initializeRxr() {
+		for (const root of document.querySelectorAll<HTMLElement>("[data-rxr-replay]")) {
+			const panels = [...root.querySelectorAll<HTMLElement>("[data-rxr-panel]")];
+			const choices = [...root.querySelectorAll<HTMLButtonElement>("[data-rxr-case]")];
+			for (const panel of panels) {
+				const slider = panel.querySelector<HTMLInputElement>("input[type=range]")!;
+				const previous = panel.querySelector<HTMLButtonElement>("[data-rxr-prev]")!;
+				const next = panel.querySelector<HTMLButtonElement>("[data-rxr-next]")!;
+				const reference = panel.querySelector<HTMLOListElement>('[data-rxr-route="reference"]')!;
+				const actual = panel.querySelector<HTMLOListElement>('[data-rxr-route="actual"]')!;
+				const render = () => {
+					const step = slider.valueAsNumber;
+					const finished = step === Number(slider.max);
+					panel.querySelector<HTMLOutputElement>("[data-rxr-step]")!.value = String(step);
+					for (const route of panel.querySelectorAll<HTMLOListElement>("[data-rxr-route]")) {
+						const current = Math.min(step, route.children.length - 1);
+						[...route.children].forEach((node, index) => {
+							node.classList.toggle("current", index === current);
+							node.classList.toggle("visited", index <= current);
+							if (index === current) node.setAttribute("aria-current", "step");
+							else node.removeAttribute("aria-current");
+						});
+					}
+					previous.disabled = step === 0;
+					next.disabled = finished;
+					panel.querySelector<HTMLElement>("[data-rxr-result]")!.hidden = !finished;
+					const ref = reference.querySelector(".current span")!.textContent;
+					const now = actual.querySelector(".current span")!.textContent;
+					let status = ref === now ? `两条路线都在 ${ref}。` : `参考路线在 ${ref}，跟随者在 ${now}。`;
+					if (actual.querySelector(".current.goal")) status = "已经到目标了，接下来会停吗？";
+					if (step >= actual.children.length - 1) status = "跟随者已停下，参考路线还没走完。";
+					if (finished) status = "回放结束，下面是 RxR 的完整路线得分。";
+					panel.querySelector<HTMLElement>("[data-rxr-status]")!.textContent = status;
+				};
+				slider.oninput = render;
+				previous.onclick = () => { slider.stepDown(); render(); };
+				next.onclick = () => { slider.stepUp(); render(); };
+				panel.querySelector<HTMLButtonElement>("[data-rxr-end]")!.onclick = () => { slider.value = slider.max; render(); };
+				render();
+			}
+			choices.forEach((button, index) => {
+				button.onclick = () => {
+					panels.forEach((panel, position) => { panel.hidden = position !== index; });
+					choices.forEach((choice, position) => choice.setAttribute("aria-pressed", String(position === index)));
+				};
+			});
+		}
+	}
+	document.addEventListener("astro:page-load", initializeRxr);
+</script>
+<style>
+	.rxr-replay { min-width: 0; font-size: .9375rem; line-height: 1.8; }
+	p { margin-block: .8rem; }
+	.choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
+	button { touch-action: manipulation; min-width: 44px; min-height: 44px; padding: .35rem .5rem; border: 1px solid var(--paper-line); border-radius: .5rem; cursor: pointer; color: var(--color-accent); font: inherit; }
+	button[aria-pressed=true] { background: color-mix(in srgb, var(--color-accent) 12%, transparent); border-color: var(--color-accent); }
+	button:disabled { opacity: .4; cursor: default; }
+	button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+	.instruction { border-left: 2px solid var(--paper-line); padding-left: .8rem; }
+	.route + .route { margin-top: .75rem; }
+	.route-label, .fine, details, .status { color: var(--color-muted); font-size: .8125rem; }
+	ol { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: .3rem; list-style: none; margin: .3rem 0 0; padding: 0; }
+	li { min-height: 51px; border: 1px solid var(--paper-line); border-radius: .35rem; text-align: center; font-family: var(--font-mono); line-height: 1.6; padding-block: .2rem; }
+	li small { display: block; font: .625rem/1.5 var(--font-sans); color: var(--color-muted); }
+	li.goal { border-bottom: 3px solid var(--color-accent); }
+	li.visited { background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
+	li.current { outline: 2px solid var(--color-accent); outline-offset: 1px; color: var(--color-accent); font-weight: 700; }
+	.controls { display: flex; align-items: center; gap: .45rem; margin-top: 1rem; }
+	.controls label { flex: 1; min-width: 0; font-size: .8125rem; text-align: center; }
+	input { display: block; width: 100%; min-width: 0; height: 44px; cursor: pointer; accent-color: var(--color-accent); }
+	output { font-family: var(--font-mono); }
+	dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; margin: 1rem 0; }
+	dl div { padding: .65rem .2rem; border-block: 1px solid var(--paper-line); text-align: center; }
+	dt { color: var(--color-muted); font-size: .75rem; }
+	dd { margin: 0; font: 1rem/1.8 var(--font-mono); }
+	dd small { font-size: .7rem; }
+	summary { min-height: 44px; cursor: pointer; padding-block: .65rem; text-decoration: underline; text-underline-offset: .25rem; }
+	details a { text-decoration: underline; text-underline-offset: .2em; }
+	[hidden] { display: none !important; }
+	@media (width < 24rem) { ol { gap: .2rem; } }
+</style>

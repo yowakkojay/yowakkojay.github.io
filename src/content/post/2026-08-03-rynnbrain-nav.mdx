@@ -13,6 +13,7 @@ tags:
 
 import Experiment from "@/components/lab/Experiment.astro";
 import NavigationExperiment from "@/components/lab/NavigationExperiment.astro";
+import RxrReplay from "@/components/lab/RxrReplay.astro";
 
 前段时间阿里达摩院开源了 [RynnBrain](https://github.com/alibaba-damo-academy/RynnBrain)（[arXiv: 2602.14979](https://arxiv.org/abs/2602.14979)），一个面向具身智能的基础模型系列。里面有个专门做视觉语言导航（VLN）的变体 RynnBrain-Nav，打法很简单：基座架构不动，直接在导航数据上微调，就把之前 StreamVLN 的 SOTA 刷掉了。我最近正好在看 VLN 方向的工作，就把论文里导航相关的部分读了一遍，整理成这篇笔记。
 
@@ -49,7 +50,7 @@ $$
 评测一般在 **VLN-CE** 基准上做，它基于 [Habitat 仿真器](https://arxiv.org/abs/1904.01201)，场景用的是真实扫描的 [Matterport3D](https://arxiv.org/abs/1709.06158)（MP3D）房子，常用两个数据集：
 
 - **R2R-CE**：[R2R](https://arxiv.org/abs/1711.07280)（Room-to-Room）的连续环境版本，指令较短；
-- **RxR-CE**：[RxR](https://arxiv.org/abs/1909.12844)，规模更大、指令更长、语言变体更多，属于长时程导航。
+- **RxR-CE**：[RxR](https://arxiv.org/abs/2010.07954)，规模更大、指令更长、语言变体更多，属于长时程导航。
 
 为了考察泛化，实验都在 **val-unseen**（训练时没见过的房子）划分上跑。指标这块先说下符号：第 $i$ 条回合的实际轨迹记为 $p^{(i)}$，终点为 $p_T^{(i)}$，目标位置为 $g^{(i)}$，成功阈值 $\tau = 3$ 米。
 
@@ -81,7 +82,7 @@ $$
 
 $S_i$ 是这条回合成没成功，$\ell_i$ 是起点到目标的最短路径长度，$L_i$ 是实际走的长度。走得越绕，后面那项越小——光到得了还不行，路径还得短。
 
-<Experiment id="navigation" title="路过厨房门口，算成功吗？">
+<Experiment id="navigation" title="换个户型，你能找到路吗？">
   <NavigationExperiment />
 </Experiment>
 
@@ -92,6 +93,12 @@ $$
 $$
 
 前面几个指标只看"到没到"，nDTW 还管"是不是按指令说的路线到的"，在 RxR 这种长指令任务上更看重它。
+
+我翻了翻 [RxR 的真人记录](https://github.com/google-research-datasets/RxR)，还真有人走到终点又走远了。另一个人抄了近路，SR 和 SPL 都拿了满分，nDTW 却只有 0.81。
+
+<Experiment id="rxr" title="走到终点，怎么还拿了零分？">
+  <RxrReplay />
+</Experiment>
 
 ## 二、RynnBrain 基座模型
 

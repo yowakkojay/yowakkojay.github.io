@@ -1,325 +1,289 @@
-<navigation-experiment class="nav-lab">
-	<p class="nav-instruction">走出卧室，穿过客厅，在厨房门口停下。</p>
-	<svg
-		viewBox="0 0 420 306"
-		role="img"
-		aria-label="房间俯视示意，起点在左侧卧室，目标在右侧厨房门口。箭头表示你的朝向。"
-	>
-		<defs>
-			<pattern id="nav-dots" width="30" height="30" patternUnits="userSpaceOnUse" x="15">
-				<circle cx="15" cy="15" r="1.5" fill="currentColor" opacity=".16" />
-			</pattern>
-		</defs>
-		<rect class="floor" x="15" y="30" width="390" height="270" rx="6"></rect>
-		<rect x="15" y="30" width="390" height="270" fill="url(#nav-dots)" />
-		<path class="room" d="M135 30V150 M135 180V300 M285 30V150 M285 180V300"></path>
-		<g class="furniture"
-			><rect x="32" y="55" width="68" height="45" rx="5"></rect><path d="M38 69H94 M39 78H94"
-			></path><rect x="186" y="242" width="60" height="30" rx="5"></rect><path d="M192 249H240"
-			></path><path d="M322 55H384V99H365V76H322Z"></path></g
-		>
-		<g class="labels"
-			><text x="75" y="19">卧室</text><text x="210" y="19">客厅</text><text x="345" y="19"
-				>厨房</text
-			></g
-		>
-		<path
-			class="range"
-			d="M240 165L300 105L360 165L300 225Z"
-		></path>
-		<circle class="goal" cx="300" cy="165" r="9" />
-		<circle class="start" cx="60" cy="165" r="5" />
-		<path data-nav-path class="trail" />
-		<g data-nav-agent transform="translate(60 165)"
-			><circle r="13" class="agent-disc"></circle><path
-				d="M9 0L-6 -7L-3 0L-6 7Z"
-				class="agent-arrow"></path></g
-		>
-		<path class="scale" d="M28 282H88 M28 279V285 M88 279V285"></path><text
-			class="scale-label"
-			x="58"
-			y="273">3 米</text
-		>
-	</svg>
-	<p class="nav-legend">箭头是你，虚线内离目标不超过 3 米。</p>
-	<div class="nav-controls" role="group" aria-label="导航动作">
+<navigation-experiment>
+	<div class="toolbar">
+		<div role="group" aria-label="切换观察视角">
+			<button type="button" data-view="map" aria-pressed="true">俯视图</button>
+			<button type="button" data-view="eyes" aria-pressed="false">第一人称</button>
+		</div>
+		<button type="button" data-nav-new>换一局 <span aria-hidden="true">↻</span></button>
+	</div>
+	<p data-instruction></p>
+	<div class="stage">
+		<svg viewBox="0 0 420 300" role="img" aria-label="随机户型平面图">
+			<defs>
+				<pattern id="nav-dots" width="30" height="30" patternUnits="userSpaceOnUse">
+					<circle cx="15" cy="15" r="1.6" fill="currentColor" opacity=".23" />
+				</pattern>
+			</defs>
+			<rect class="floor" width="420" height="300" rx="4" />
+			<rect width="420" height="300" fill="url(#nav-dots)" />
+			<path class="range" />
+			<path class="walls" />
+			<circle class="start" r="5" />
+			<path data-nav-path />
+			<g class="labels"></g>
+			<g class="rug">
+				<circle r="13" fill="currentColor" />
+				<circle r="9.5" fill="none" stroke="var(--color-global-bg)" stroke-width="1.6" />
+				<circle r="3" fill="var(--color-global-bg)" />
+			</g>
+			<g data-nav-agent>
+				<circle r="13" class="disc" />
+				<path d="M9 0L-6 -7L-3 0L-6 7Z" fill="var(--color-global-bg)" />
+			</g>
+		</svg>
+	</div>
+	<p class="legend">箭头是你，圆毯周围的浅色格子都算到达。</p>
+	<div class="actions" role="group" aria-label="导航动作">
 		<button type="button" data-nav-action="left">↶ 左转</button>
 		<button type="button" data-nav-action="forward">前进</button>
 		<button type="button" data-nav-action="right">右转 ↷</button>
 		<button type="button" data-nav-action="stop">停止</button>
 	</div>
-	<p data-nav-status class="nav-status" role="status">面朝右方。沿门洞直走，别忘了按停止。</p>
-	<dl class="nav-metrics" aria-label="本回合结果">
+	<p data-nav-status role="status"></p>
+	<dl aria-label="本回合结果">
 		<div><dt>SR</dt><dd data-metric="sr">—</dd></div>
 		<div><dt>OS</dt><dd data-metric="os">—</dd></div>
 		<div><dt>NE</dt><dd data-metric="ne">—</dd></div>
 		<div><dt>SPL</dt><dd data-metric="spl">—</dd></div>
 	</dl>
-	<div class="nav-presets" role="group" aria-label="重新开始或查看示例路线">
+	<div class="presets" role="group" aria-label="重试同一局或查看三条示例路线">
 		<button type="button" data-nav-preset="reset">重来</button>
-		<button type="button" data-nav-preset="direct">直达</button>
+		<button type="button" data-nav-preset="direct">最短路</button>
 		<button type="button" data-nav-preset="pass">路过不停</button>
 		<button type="button" data-nav-preset="detour">绕远</button>
 	</div>
 	<details>
-		<summary>怎么算分？</summary>
-		<p>这张俯视图是画给你看的，模型只能看到第一人称画面。为了少点几下，这里每步走 1.5 米，每次转 90°。原任务是 0.3 米和 15°。墙只能从门洞穿过，家具是装饰。</p>
-		<p>沿着格子走，最短路程是 12 米。离目标 3 米以内（含 3 米）停下，SR 就是 1。只要进过这个范围，OS 就是 1。NE 是停下时离目标还有多远。</p>
-		<p>这一趟的 SPL = SR × 12 ÷ max(实际路长, 12)。转向和撞墙不算路长。把多趟的分数取平均，就得到表里的指标。</p>
+		<summary>这局怎么算分？</summary>
+		<p>这里的户型和指令都是随机生成的。想试试模型看不到地图是什么感觉，可以先切换到第一人称，再点「换一局」。</p>
+		<p>为了少点几下，每步走 1.5 米，每次转 90°。转向和撞墙不算路程。按下停止时，沿可走的路离圆毯不超过 3 米就算成功。停下前进过这个范围，OS 就是 1。</p>
+		<p>这局到圆毯中心的最短路程是 <strong data-shortest></strong> 米。成功时用它除以实际路程就得到 SPL，最高 1 分。没停在目标范围内，SPL 就是 0。</p>
 	</details>
-	<noscript><p>启用 JavaScript 可以试走。路过门口后走远才停下，OS 为 1，SR 为 0。</p></noscript>
 </navigation-experiment>
+<noscript><p>打开 JavaScript 可试走随机户型。经过目标又走远，OS 是 1，SR 是 0。</p></noscript>
 <script>
 	import {
-		createNavigation,
-		navigationStep,
-		navigationMetrics,
-		navigationPreset,
-		type NavAction,
-		NAV_THRESHOLD,
-	} from "../../utils/navigationExperiment";
+		COLS, ROWS, NAV_CELL_METRES, NAV_THRESHOLD, col, row, createNavigation, generateTask,
+		headings, navigationMetrics, navigationPreset, navigationStep,
+		type NavAction, type NavPreset, type NavState, type NavTask,
+	} from "@/utils/navigationExperiment";
+
+	const x = (cell: number) => col(cell) * 30 + 15;
+	const y = (cell: number) => row(cell) * 30 + 15;
+	const translate = (cell: number) => `translate(${x(cell)} ${y(cell)})`;
+
 	class NavigationExperiment extends HTMLElement {
-		private state = createNavigation();
-		private drawn = this.state.trail;
+		private state?: NavState;
 		private events?: AbortController;
+		private eyes = false;
+		private draw?: typeof import("@/utils/navigationView").drawNavigationView;
+		private loading = false;
+		private wantsEyes = false;
+		private frame = 0;
+
+		private releaseFrame() {
+			cancelAnimationFrame(this.frame);
+			this.frame = 0;
+			const canvas = this.querySelector("canvas");
+			if (canvas && canvas.width > 1) canvas.width = canvas.height = 1;
+		}
+
+		private paint() {
+			if (this.frame) return;
+			this.frame = requestAnimationFrame(() => {
+				this.frame = 0;
+				if (this.eyes && this.state && this.closest("details")?.open) {
+					this.draw?.(this.querySelector("canvas")!, this.state);
+				}
+			});
+		}
+
 		connectedCallback() {
 			this.events?.abort();
 			this.events = new AbortController();
-			this.addEventListener(
-				"click",
-				(event) => {
-					const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button");
-					if (!button || button.disabled) return;
-					const action = button.dataset.navAction;
-					const preset = button.dataset.navPreset;
-					if (action) this.state = navigationStep(this.state, action as NavAction);
-					else if (preset)
-						this.state =
-							preset === "reset"
-								? createNavigation()
-								: navigationPreset(preset as "direct" | "pass" | "detour");
-					this.render();
-				},
-				{ signal: this.events.signal },
-			);
+			const { signal } = this.events;
+			const panel = this.closest("details");
+			const init = () => {
+				if (panel && !panel.open) this.releaseFrame();
+				else if (!this.state) this.newTask();
+				else if (this.eyes) this.paint();
+			};
+			panel?.addEventListener("toggle", init, { signal });
+			init();
+			this.addEventListener("click", (event) => {
+				const button = (event.target as Element).closest("button");
+				if (!this.state || !button || button.disabled) return;
+				const { navAction, navPreset, view } = button.dataset;
+				if (button.hasAttribute("data-nav-new")) return this.newTask();
+				if (view) return void this.changeView(view === "eyes");
+				if (navPreset) {
+					this.state = navPreset === "reset" ? createNavigation(this.state.task)
+						: navigationPreset(this.state.task, navPreset as NavPreset);
+				} else if (navAction) {
+					this.state = navigationStep(this.state, navAction as NavAction);
+				}
+				if (this.state.stopped) this.wantsEyes = this.eyes = false;
+				this.render();
+			}, { signal });
 		}
+
 		disconnectedCallback() {
 			this.events?.abort();
+			this.releaseFrame();
 		}
-		private render() {
-			const s = this.state;
-			const m = navigationMetrics(s);
-			if (s.trail !== this.drawn) {
-				this.drawn = s.trail;
-				this.querySelector("[data-nav-path]")!.setAttribute(
-					"d",
-					s.trail.map(([a,b]) => `M${30+a.x*30},${45+a.y*30}L${30+b.x*30},${45+b.y*30}`).join(" "),
-				);
+
+		private async changeView(eyes: boolean) {
+			this.wantsEyes = eyes;
+			if (eyes && !this.draw) {
+				if (this.loading) return;
+				this.loading = true;
+				const button = this.querySelector<HTMLButtonElement>('[data-view="eyes"]')!;
+				button.textContent = "加载中…";
+				try {
+					const {drawNavigationView} = await import("@/utils/navigationView");
+					if (!this.isConnected || !this.wantsEyes || !this.closest("details")?.open) return;
+					const canvas = document.createElement("canvas");
+					if (!canvas.getContext("2d")) throw new Error("No canvas support");
+					this.draw = drawNavigationView;
+					canvas.setAttribute("aria-label", "当前房间的第一人称示意图");
+					this.querySelector(".stage")!.append(canvas);
+				} catch {
+					this.querySelector("[data-nav-status]")!.textContent = "视角加载失败，仍可用俯视图试走。";
+					return;
+				} finally {
+					button.textContent = "第一人称";
+					this.loading = false;
+				}
 			}
-			this.querySelector("[data-nav-agent]")!.setAttribute(
-				"transform",
-				`translate(${30 + s.position.x * 30} ${45 + s.position.y * 30}) rotate(${s.heading * 90})`,
-			);
-			for (const key of ["sr", "os", "ne", "spl"] as const)
-				this.querySelector(`[data-metric="${key}"]`)!.textContent = s.stopped
-					? key === "ne"
-						? `${m.ne.toFixed(1)} m`
-						: key === "spl"
-							? m.spl.toFixed(2)
-							: String(m[key])
-					: "—";
-			for (const button of this.querySelectorAll<HTMLButtonElement>("[data-nav-action]"))
-				button.disabled = s.stopped;
+			this.eyes = eyes;
+			this.render();
+		}
+
+		private newTask() {
+			const task = generateTask(this.state?.task);
+			this.state = createNavigation(task);
+			this.querySelector("[data-instruction]")!.textContent = task.instruction;
+			this.querySelector("[data-shortest]")!.textContent = String((task.route.length - 1) * NAV_CELL_METRES);
+			this.drawMap(task);
+			this.render();
+		}
+
+		private drawMap(task: NavTask) {
+			const svg = this.querySelector("svg")!;
+			svg.setAttribute("aria-label", `随机户型，共 ${task.rooms.length} 间房。${task.instruction}`);
+			let walls = "";
+			let range = "";
+			task.exits.forEach((exits, cell) => {
+				const left = col(cell)*30;
+				const top = row(cell)*30;
+				if (exits[0] === -1 && col(cell) < COLS-1) walls += `M${left+30} ${top}v30`;
+				if (exits[1] === -1 && row(cell) < ROWS-1) walls += `M${left} ${top+30}h30`;
+				if (task.distances[cell]! * NAV_CELL_METRES <= NAV_THRESHOLD) {
+					range += `M${left+1} ${top+1}h28v28h-28Z`;
+				}
+			});
+			svg.querySelector(".walls")!.setAttribute("d", walls);
+			svg.querySelector(".range")!.setAttribute("d", range);
+			svg.querySelector(".start")!.setAttribute("transform",translate(task.start));
+			svg.querySelector(".rug")!.setAttribute("transform",translate(task.goal));
+			svg.querySelector(".labels")!.replaceChildren(...task.rooms.map(room => {
+				const label = document.createElementNS("http://www.w3.org/2000/svg","text");
+				label.setAttribute("x",String(room.x*30+9));
+				label.setAttribute("y",String(room.y*30+21));
+				label.textContent = room.name;
+				return label;
+			}));
+		}
+
+		private render() {
+			const s = this.state!;
+			const m = navigationMetrics(s);
+			const room = s.task.rooms[s.task.owners[s.position]!]!.name;
+			for (const b of this.querySelectorAll<HTMLButtonElement>("[data-view]")) {
+				b.setAttribute("aria-pressed", String(this.eyes === (b.dataset.view === "eyes")));
+			}
+			this.classList.toggle("first-person",this.eyes);
+			this.querySelector(".legend")!.textContent = this.eyes
+				? "青绿色是门框，按停止后回到俯视图。"
+				: "箭头是你，圆毯周围的浅色格子都算到达。";
+			if (this.eyes) {
+				this.paint();
+			} else {
+				this.releaseFrame();
+				this.querySelector("[data-nav-agent]")!.setAttribute("transform",`${translate(s.position)} rotate(${s.heading * 90})`);
+				this.querySelector("[data-nav-path]")!.setAttribute("d",
+					s.trail.map(([a,b])=>`M${x(a)} ${y(a)}L${x(b)} ${y(b)}`).join(""));
+			}
+			for (const key of ["sr","os","ne","spl"] as const) {
+				this.querySelector(`[data-metric="${key}"]`)!.textContent = !s.stopped ? "—" :
+					key === "ne" ? m.ne+" m" : key === "spl" ? m.spl.toFixed(2) : String(m[key]);
+			}
+			for (const button of this.querySelectorAll<HTMLButtonElement>("[data-nav-action]")) button.disabled = s.stopped;
 			const status = this.querySelector("[data-nav-status]")!;
 			if (!s.stopped) {
-				const face = ["右", "下", "左", "上"][s.heading];
-				status.textContent = s.blocked
-					? "前面是墙，转个弯找找门吧。"
-					: `朝${face} · 走了 ${m.length} 米 · 离目标 ${m.ne} 米${m.ne <= NAV_THRESHOLD ? "，现在停就算成功。" : "。"}`;
+				let hint = `距圆毯 ${m.ne} 米。`;
+				if (this.eyes) {
+					const exits = s.task.exits[s.position]!;
+					const ahead = exits[s.heading]!;
+					hint = ahead < 0 ? "前面是墙，转个弯吧。" : "沿着门牌找找看。";
+					for (const turn of [0, 1, 3]) {
+						const neighbor = exits[(s.heading + turn) % 4]!;
+						if (neighbor < 0 || s.task.owners[neighbor] === s.task.owners[s.position]) continue;
+						const name = s.task.rooms[s.task.owners[neighbor]!]!.name;
+						hint = `${turn===0 ? "面前" : turn===1 ? "右边" : "左边"}是通往${name}的门。`;
+						break;
+					}
+				}
+				if (s.blocked) hint = "碰到墙了，转个弯试试。";
+				else if (m.ne <= NAV_THRESHOLD) hint = "已到范围内，可以停了。";
+				status.textContent = `${room} · ${this.eyes ? "" : "朝"+headings[s.heading]+" · "}走了 ${m.length} 米。 ${hint}`;
 				return;
 			}
-			let message = "还没走到，试试朝门口再走几步。";
+			let message = "还没走到。点重来，再试一次？";
 			if (m.sr) message = m.spl < 1 ? "到了！多走的那段路让 SPL 打了折。" : "到了，SPL 拿满分！";
-			else if (m.os) message = "路过了，却没在门口停下。OS 是 1，SR 是 0。";
+			else if (m.os) message = "路过了，停下时却走远了。OS 是 1，SR 是 0。";
 			status.textContent = `走了 ${m.length} 米。${message}`;
 		}
 	}
-	if (!customElements.get("navigation-experiment"))
-		customElements.define("navigation-experiment", NavigationExperiment);
+	if (!customElements.get("navigation-experiment")) customElements.define("navigation-experiment", NavigationExperiment);
 </script>
 <style>
-	.nav-lab {
-		display: block;
-		color: var(--color-global-text);
-	}
-	.nav-instruction {
-		font-size: 1rem;
-		margin: 0 0 0.75rem;
-	}
-	.nav-lab svg {
-		display: block;
-		width: 100%;
-		max-width: 480px;
-		margin: auto;
-		overflow: visible;
-	}
-	.floor {
-		fill: color-mix(in srgb, var(--color-accent) 3%, transparent);
-		stroke: var(--color-muted);
-		stroke-width: 3;
-	}
-	.room {
-		stroke: var(--color-muted);
-		stroke-width: 5;
-		stroke-linecap: round;
-	}
-	.furniture {
-		fill: color-mix(in srgb, var(--color-muted) 10%, transparent);
-		stroke: var(--paper-line);
-		stroke-width: 2;
-	}
-	.labels {
-		fill: var(--color-global-text);
-		font-size: 17px;
-		text-anchor: middle;
-	}
-	.range {
-		stroke: var(--color-accent);
-		stroke-width: 2;
-		stroke-dasharray: 5 5;
-		fill: color-mix(in srgb, var(--color-accent) 8%, transparent);
-	}
-	.goal {
-		fill: none;
-		stroke: var(--color-accent);
-		stroke-width: 3;
-	}
-	.start {
-		fill: var(--color-muted);
-	}
-	.trail {
-		stroke: var(--color-accent);
-		stroke-width: 3;
-		fill: none;
-		stroke-linejoin: round;
-		stroke-linecap: round;
-	}
-	.agent-disc {
-		fill: var(--color-global-bg);
-		stroke: var(--color-global-text);
-		stroke-width: 1.5;
-	}
-	.agent-arrow {
-		fill: var(--color-global-text);
-	}
-	.scale {
-		stroke: var(--color-muted);
-		fill: none;
-	}
-	.scale-label {
-		fill: var(--color-muted);
-		font-size: 15px;
-		text-anchor: middle;
-	}
-	.nav-legend {
-		font-size: 0.75rem;
-		color: var(--color-muted);
-		text-align: center;
-		margin: 0.5rem 0 1rem;
-	}
-	.nav-controls {
-		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: 6px;
-	}
-	.nav-lab button {
-		min-height: 44px;
-		border: 1px solid var(--paper-line);
-		background: transparent;
-		color: inherit;
-		font: inherit;
-		font-size: 0.8125rem;
-		padding: 8px 5px;
-		border-radius: 4px;
-		cursor: pointer;
-		touch-action: manipulation;
-	}
-	.nav-lab button:hover:enabled {
-		color: var(--color-accent);
-		border-color: currentColor;
-	}
-	.nav-lab button:focus-visible,
-	.nav-lab summary:focus-visible {
-		outline: 2px solid var(--color-accent);
-		outline-offset: 3px;
-	}
-	.nav-lab button:disabled {
-		opacity: 0.4;
-		cursor: default;
-	}
-	.nav-controls button[data-nav-action="stop"] {
-		color: var(--color-accent);
-		border-color: currentColor;
-	}
-	.nav-status {
-		min-height: 3.4em;
-		font-size: 0.875rem;
-		line-height: 1.7;
-		margin: 0.8rem 0;
-	}
-	.nav-metrics {
-		display: grid;
-		grid-template-columns: repeat(4, 1fr);
-		border-block: 1px solid var(--paper-line);
-		padding: 0.65rem 0;
-		margin: 0;
-		gap: 4px;
-		text-align: center;
-	}
-	.nav-metrics dt {
-		font: 0.75rem var(--font-mono);
-		color: var(--color-muted);
-	}
-	.nav-metrics dd {
-		font: 1.05rem var(--font-mono);
-		margin: 0.3rem 0 0;
-		white-space: nowrap;
-	}
-	.nav-presets {
-		display: grid;
-		grid-template-columns: .9fr .9fr 1.3fr .9fr;
-		gap: 6px;
-		margin: 0.75rem 0;
-	}
-	.nav-presets button {
-		border-color: transparent;
-		color: var(--color-accent);
-		text-decoration: underline;
-		text-underline-offset: 4px;
-	}
-	.nav-lab details {
-		font-size: 0.8125rem;
-		line-height: 1.8;
-		color: var(--color-muted);
-	}
-	.nav-lab summary {
-		cursor: pointer;
-		min-height: 44px;
-		display: list-item;
-		padding-top: 10px;
-	}
-	.nav-lab details p {
-		margin: 0.5rem 0;
-	}
-	.nav-lab noscript p {
-		font-size: 0.875rem;
-	}
-	@media (scripting: none) {
-		.nav-controls,
-		.nav-presets,
-		.nav-status,
-		.nav-metrics {
-			display: none;
-		}
-	}
+	navigation-experiment { display:block; font-size:.9375rem; line-height:1.6; }
+	.toolbar, .toolbar div { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
+	button { cursor:pointer; touch-action:manipulation; min-height:44px; min-width:44px; font-size:.875rem; }
+	button:focus-visible, summary:focus-visible { outline:2px solid var(--color-accent);outline-offset:2px; }
+	button:disabled { cursor:default;opacity:.5; }
+	.toolbar { border-bottom:1px solid var(--paper-line); }
+	.toolbar button { border-bottom:2px solid transparent; color:var(--color-muted); }
+	.toolbar button[aria-pressed=true] { color:var(--color-accent);border-color:currentColor; }
+	.toolbar [data-nav-new] { color:var(--color-accent); }
+	[data-instruction] { margin:.65rem 0; min-height:3.2em; text-wrap:pretty; }
+	.stage { max-width:27rem; margin-inline:auto; aspect-ratio:14/10; }
+	svg, .stage :global(canvas) { display:block; width:100%; height:auto; }
+	.stage :global(canvas) { border-radius:.35rem; }
+	.first-person svg, navigation-experiment:not(.first-person) .stage :global(canvas) { display:none; }
+	svg { overflow:visible; padding:3px; }
+	.floor, .walls { stroke:var(--color-muted); stroke-width:4; fill:color-mix(in srgb,var(--color-muted) 3%,transparent); stroke-linecap:round; }
+	.walls { fill:none; }
+	.range { fill:color-mix(in srgb,var(--color-accent) 16%,transparent); }
+	.rug { color:var(--color-accent); }
+	.start { fill:var(--color-muted); }
+	[data-nav-path] { stroke:var(--color-link); stroke-width:4; fill:none; stroke-linecap:round; }
+	.labels { font-size:17px; font-weight:550; fill:var(--color-muted); stroke:var(--color-global-bg); stroke-width:5; paint-order:stroke; stroke-linejoin:round; }
+	.disc { fill:var(--color-accent-2);stroke:var(--color-global-bg);stroke-width:2; }
+	.legend, [data-nav-status] { font-size:.8125rem; margin:.55rem 0; }
+	.legend { text-align:center;color:var(--color-muted); }
+	[data-nav-status] { min-height:3.2em; }
+	.actions,dl,.presets { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.4rem; }
+	.actions button { border:1px solid var(--paper-line);border-radius:5px; }
+	.actions [data-nav-action=stop], .actions button:enabled:hover { border-color:var(--color-accent);color:var(--color-accent); }
+	.actions [data-nav-action=forward] {background:color-mix(in srgb,var(--color-accent) 8%,transparent);}
+	dl { border-block:1px solid var(--paper-line); padding:.45rem 0; text-align:center;}
+	dt {font:.75rem var(--font-mono);color:var(--color-muted);}
+	dd {font:1rem var(--font-mono);margin:.25rem 0 0;}
+	.presets button {color:var(--color-accent);text-decoration:underline;text-underline-offset:4px;}
+	details {font-size:.8125rem;color:var(--color-muted);line-height:1.8;}
+	details p {margin-block:.5rem;}
+	summary {min-height:44px;cursor:pointer;text-decoration:underline;text-underline-offset:4px;padding-block:.65rem;}
+	@media(width>=36rem) { [data-instruction], [data-nav-status] {min-height:1.6em;} }
+	@media(scripting:none){navigation-experiment{display:none;}}
 </style>
