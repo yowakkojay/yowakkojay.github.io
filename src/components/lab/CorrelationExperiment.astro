@@ -1,0 +1,160 @@
+---
+import { correlationExample } from "@/utils/correlationExperiment";
+
+const initial = correlationExample("curve");
+---
+<correlation-experiment class="correlation">
+	<p class="intro">试试把最左边的点拖下来，看看 <em>r</em> 会往哪边变。</p>
+	<div class="presets" role="group" aria-label="散点示例">
+		<button type="button" data-correlation-example="curve" aria-pressed="true">抛物线</button>
+		<button type="button" data-correlation-example="positive" aria-pressed="false">正相关</button>
+		<button type="button" data-correlation-example="negative" aria-pressed="false">负相关</button>
+		<button type="button" data-correlation-example="constant" aria-pressed="false">Y 不变</button>
+	</div>
+	<div class="chart">
+		<div class="plot" data-correlation-plot role="group" aria-label="七个可移动的散点，横轴 X，纵轴 Y，范围负四至四">
+			<svg viewBox="0 0 400 320" preserveAspectRatio="none" aria-hidden="true">
+				<path class="grid" d="M50 0V320M100 0V320M150 0V320M250 0V320M300 0V320M350 0V320M0 40H400M0 80H400M0 120H400M0 200H400M0 240H400M0 280H400" />
+				<path class="axes" d="M0 160H400M200 0V320" />
+			</svg>
+			<span class="x-label" aria-hidden="true">X →</span><span class="y-label" aria-hidden="true">Y ↑</span>
+			{initial.map(({ x, y }, i) => <button type="button" data-correlation-point aria-label={`点 ${i + 1}，X ${x.toFixed(1)}，Y ${y.toFixed(1)}`} style={`left:${(x + 4) / 8 * 100}%;top:${(4 - y) / 8 * 100}%`}><span /></button>)}
+		</div>
+	</div>
+	<div class="readout"><span>皮尔逊相关系数 <em>r</em></span><output data-correlation-value>0.000</output></div>
+	<p data-correlation-reading aria-live="polite" aria-atomic="true">这 7 个点都在一条抛物线上。左半边往下，右半边往上，算线性相关时刚好抵消了。</p>
+	<p class="help">按住圆点拖动，滑动空白处可以翻页。<span>用键盘时，按 Tab 选点，方向键微调。</span></p>
+	<noscript>启用 JavaScript 后可以拖动散点。</noscript>
+</correlation-experiment>
+<script>
+	import { correlationExample, moveCorrelationPoint, pearsonCorrelation, type CorrelationExample } from "@/utils/correlationExperiment";
+
+	const arrows: Record<string, [number, number]> = {
+		ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1],
+	};
+	class CorrelationExperiment extends HTMLElement {
+		private events?: AbortController;
+		connectedCallback() {
+			this.events?.abort();
+			this.events = new AbortController();
+			const { signal } = this.events;
+			const plot = this.querySelector<HTMLElement>("[data-correlation-plot]")!;
+			const output = this.querySelector<HTMLOutputElement>("[data-correlation-value]")!;
+			const reading = this.querySelector<HTMLElement>("[data-correlation-reading]")!;
+			const buttons = this.querySelectorAll<HTMLButtonElement>("[data-correlation-point]");
+			const presets = this.querySelectorAll<HTMLButtonElement>("[data-correlation-example]");
+			let points = correlationExample("curve");
+			const curveText = reading.textContent;
+			let preset: CorrelationExample | undefined = "curve";
+			const setPreset = (name?: CorrelationExample) => {
+				if (name === preset) return;
+				preset = name;
+				for (const button of presets) button.setAttribute("aria-pressed", String(button.dataset.correlationExample === name));
+			};
+			const render = (moved?: number) => {
+				const r = pearsonCorrelation(points);
+				output.value = r == null ? "未定义" : (Math.abs(r) < 0.0005 ? 0 : r).toFixed(3);
+				let text = curveText;
+				if (r == null) text = "所有点的 X 或 Y 都一样，分母是 0，这时算不出相关系数。";
+				else if (preset !== "curve") {
+					text = Math.abs(r) < 0.05 ? "线性相关很弱。换成抛物线，看看这些点还能怎么排。" :
+						r > 0 ? "从左往右看，散点整体往上走。越靠近一条上升的直线，r 越接近 1。" :
+						"从左往右看，散点整体往下走。越靠近一条下降的直线，r 越接近 −1。";
+				}
+				if (reading.textContent !== text) reading.textContent = text;
+				points.forEach(({x,y}, i) => {
+					if (moved !== undefined && moved !== i) return;
+					const button = buttons[i]!;
+					button.style.left = `${(x+4) * 12.5}%`;
+					button.style.top = `${(4-y) * 12.5}%`;
+					button.setAttribute("aria-label", `点 ${i+1}，X ${x.toFixed(1)}，Y ${y.toFixed(1)}`);
+				});
+			};
+			const move = (index: number, x: number, y: number) => {
+				setPreset();
+				points[index] = moveCorrelationPoint(points[index]!, x, y);
+				render(index);
+			};
+			for (const button of presets) button.addEventListener("click", () => {
+				setPreset(button.dataset.correlationExample as CorrelationExample);
+				points = correlationExample(preset!);
+				render();
+			}, {signal});
+
+			// 拖动时只在按下那一刻量图表，后续按相对位移更新，手指不必正好按在圆心上。
+			let dragging = false;
+			buttons.forEach((button, index) => {
+				button.addEventListener("keydown", (event) => {
+					const delta = arrows[event.key];
+					if (!delta) return;
+					event.preventDefault();
+					const step = event.shiftKey ? .5 : .1;
+					const p = points[index]!;
+					move(index, p.x + delta[0] * step, p.y + delta[1] * step);
+				}, {signal});
+				button.addEventListener("pointerdown", (start) => {
+					if (dragging || start.button !== 0) return;
+					const {width,height} = plot.getBoundingClientRect();
+					const origin = points[index]!;
+					dragging = true;
+					button.setPointerCapture(start.pointerId);
+					button.classList.add("moving");
+					let frame = 0;
+					let x = origin.x;
+					let y = origin.y;
+					const paint = () => {
+						frame = 0;
+						move(index,x,y);
+					};
+					const onMove = (e: PointerEvent) => {
+						if (e.pointerId !== start.pointerId) return;
+						x = origin.x + (e.clientX - start.clientX) * 8 / width;
+						y = origin.y - (e.clientY - start.clientY) * 8 / height;
+						if (!frame) frame = requestAnimationFrame(paint);
+					};
+					const finish = () => {
+						button.removeEventListener("pointermove", onMove);
+						button.removeEventListener("lostpointercapture", finish);
+						signal.removeEventListener("abort", finish);
+						button.classList.remove("moving");
+						dragging = false;
+						if (frame) {
+							cancelAnimationFrame(frame);
+							if (!signal.aborted) paint();
+						}
+					};
+					button.addEventListener("pointermove", onMove);
+					button.addEventListener("lostpointercapture", finish);
+					signal.addEventListener("abort", finish);
+				}, {signal});
+			});
+		}
+		disconnectedCallback() { this.events?.abort(); }
+	}
+	if (!customElements.get("correlation-experiment")) customElements.define("correlation-experiment", CorrelationExperiment);
+</script>
+<style>
+	.correlation { display: block; font-size: .9375rem; }
+	.intro { margin-block: .25rem 1rem; }
+	.presets { display: grid; grid-template-columns: repeat(4,1fr); gap: .4rem; }
+	.presets button { min-height: 44px; padding: .4rem .15rem; border: 1px solid var(--paper-line); border-radius: .4rem; color: inherit; background: transparent; font: inherit; font-size: .875rem; cursor: pointer; touch-action: manipulation; }
+	.presets button[aria-pressed="true"] { color: var(--color-accent); border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 8%, transparent); }
+	.chart { padding: 1.25rem .25rem .5rem; }
+	.plot { position: relative; aspect-ratio: 1.55; max-height: 21rem; width: 100%; border: 1px solid var(--paper-line); border-radius: .5rem; background: color-mix(in srgb, var(--color-accent) 3%, transparent); }
+	svg { position: absolute; width: 100%; height: 100%; overflow: visible; }
+	.grid { fill: none; stroke: var(--paper-line); stroke-width: .6; }
+	.axes { fill: none; stroke: var(--color-muted); stroke-width: 1; opacity: .6; }
+	.x-label, .y-label { position: absolute; font: .75rem ui-monospace, monospace; color: var(--color-muted); pointer-events: none; }
+	.x-label { right: .4rem; top: 51%; } .y-label { left: 52%; top: .3rem; }
+	.plot button { position: absolute; width: 44px; height: 44px; padding: 0; transform: translate(-50%, -50%); display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; cursor: grab; touch-action: none; }
+	.plot button span { width: 14px; height: 14px; background: var(--color-accent); border: 2px solid var(--color-global-bg); border-radius: 50%; box-shadow: 0 0 0 1px var(--color-accent); pointer-events: none; }
+	.plot button:hover span, .plot button.moving span { transform: scale(1.3); }
+	.plot button.moving { z-index: 2; cursor: grabbing; }
+	button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; z-index: 3; }
+	.readout { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; margin-top: .75rem; }
+	output { font: 600 1.75rem ui-monospace, monospace; color: var(--color-accent); font-variant-numeric: tabular-nums; }
+	[data-correlation-reading] { min-height: 3.4em; margin-block: .4rem; }
+	.help { color: var(--color-muted); font-size: .8125rem; line-height: 1.7; }
+	@media (pointer: coarse) { .help span { display: none; } }
+	@media (scripting: none) { .intro, .presets, .help { display: none; } }
+</style>

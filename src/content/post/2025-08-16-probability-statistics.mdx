@@ -8,6 +8,10 @@ tags:
   - statistics
 ---
 
+import Experiment from "@/components/lab/Experiment.astro";
+import CorrelationExperiment from "@/components/lab/CorrelationExperiment.astro";
+import DiceExperiment from "@/components/lab/DiceExperiment.astro";
+
 ## 1. 微积分
 
 ### 1.1. 积分：牛顿-莱布尼茨公式
@@ -330,9 +334,17 @@ $$
 其中 $\sigma_X, \sigma_Y$ 分别是 $X, Y$ 的标准差。
 这样 $\rho_{XY}$ 的取值范围是 $[-1, 1]$，更直观。
 
+<Experiment id="correlation" title="相关系数为零，就没关系了吗？">
+  <CorrelationExperiment />
+</Experiment>
+
 ## 4. 中心极限定理
 
 中心极限定理（Central Limit Theorem, CLT）的直观想法是假设你有很多个**相互独立**、**分布相同**的随机变量（比如扔硬币、掷骰子），它们的分布可能不是正态的，可能偏得很厉害，但当你取它们的**和**或**平均值**时，结果的分布会逐渐趋近于一个**正态分布**。
+
+<Experiment id="dice" title="几颗骰子能掷出一条钟形曲线？">
+  <DiceExperiment />
+</Experiment>
 
 设随机变量 $X_1, X_2, \dots, X_n$ 独立同分布，
 

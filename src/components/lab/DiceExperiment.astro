@@ -1,0 +1,90 @@
+---
+import { diceChoices, histogramBars, theoreticalHistogram } from "@/utils/diceExperiment";
+
+const initial = theoreticalHistogram(5);
+---
+<div class="dice-experiment" data-dice-experiment>
+	<p>每组掷几颗骰子？选个数，看看每组的平均点数会落在哪儿。</p>
+	<div class="choices" role="group" aria-label="每组骰子数量">
+		{diceChoices.map(count => <button type="button" data-dice={count} aria-pressed={count === 5}>{count} 颗</button>)}
+	</div>
+	<figure>
+		<svg viewBox="0 0 370 205" role="img" aria-label="骰子每组均值的直方图，横轴为均值，纵轴为组数占比">
+			<text x="35" y="13" class="axis" data-peak>最高柱 {(Math.max(...initial) * 100).toFixed(1)}%</text>
+			<line x1="185" x2="185" y1="23" y2="150" class="reference" />
+			<g class="bars" data-bars set:html={histogramBars(initial, 5)} />
+			<path d="M35 23V150H335" class="baseline" />
+			{[1, 2, 3, 4, 5, 6].map(value => <g><path d={`M${35 + (value - .5) * 50} 150v5`} class="baseline" /><text x={35 + (value - .5) * 50} y="173" text-anchor="middle" class="axis">{value}</text></g>)}
+			<text x="185" y="198" text-anchor="middle" class="axis">每组点数的平均值 →</text>
+		</svg>
+		<figcaption data-caption>理论分布 · 虚线标出期望 3.5</figcaption>
+	</figure>
+	<div class="actions">
+		<button type="button" data-add>掷 250 组</button>
+		<button type="button" data-clear>重新开始</button>
+	</div>
+	<p class="readout" aria-live="polite" aria-atomic="true" data-readout>每组 5 颗 · 均值的理论标准差 0.764</p>
+	<p class="fine">多掷几组，柱子的高度会慢慢稳定下来。把每组从 1 颗换成 30 颗，看看平均点数是不是越靠近 3.5 越常见？</p>
+	<details class="fine">
+		<summary>柱子是怎么画的？</summary>
+		<p>先按公平骰子的点数算出理论分布。点「掷 250 组」就换成这一批的实测结果。每根柱子表示占比，最高的一根会撑满图表。每组 30 颗时，平均点数四舍五入到小数点后一位。</p>
+		<p>每次最多累积 5,000 组，切换骰子数量后重新计数。</p>
+	</details>
+	<noscript><p class="fine">启用 JavaScript 可以自己掷骰子。</p></noscript>
+</div>
+<script>
+	import { addDiceGroups, emptyDiceState, histogramBars, maxGroups, theoreticalHistogram, type DiceCount } from "@/utils/diceExperiment";
+	function initializeDice() {
+		for (const root of document.querySelectorAll<HTMLElement>("[data-dice-experiment]")) {
+			if (root.dataset.ready) continue;
+			root.dataset.ready = "true";
+			let dice: DiceCount = 5;
+			let state = emptyDiceState();
+			const add = root.querySelector<HTMLButtonElement>("[data-add]")!;
+			const buttons = root.querySelectorAll<HTMLButtonElement>("[data-dice]");
+			const render = () => {
+				const simulated = state.groups > 0;
+				const values = simulated ? state.bins.map(count => count / state.groups) : theoreticalHistogram(dice);
+				root.querySelector("[data-bars]")!.innerHTML = histogramBars(values, dice);
+				root.querySelector("[data-peak]")!.textContent = `最高柱 ${(Math.max(...values) * 100).toFixed(1)}%`;
+				root.querySelector("[data-caption]")!.textContent = `${simulated ? "模拟 " + state.groups.toLocaleString() + " 组" : "理论分布"} · 虚线标出期望 3.5`;
+				const average = simulated ? `总平均 ${(state.total / state.groups).toFixed(2)}` : `每组 ${dice} 颗`;
+				root.querySelector("[data-readout]")!.textContent = `${average} · 均值的理论标准差 ${Math.sqrt(35 / (12 * dice)).toFixed(3)}`;
+				add.disabled = state.groups >= maxGroups;
+				add.textContent = add.disabled ? "已到 5,000 组" : simulated ? "再掷 250 组" : "掷 250 组";
+				for (const button of buttons) button.setAttribute("aria-pressed", String(Number(button.dataset.dice) === dice));
+			};
+			for (const button of buttons) button.onclick = () => {
+				const next = Number(button.dataset.dice) as DiceCount;
+				if (next === dice) return;
+				dice = next;
+				state = emptyDiceState();
+				render();
+			};
+			add.onclick = () => { state = addDiceGroups(state, dice); render(); };
+			root.querySelector<HTMLButtonElement>("[data-clear]")!.onclick = () => { state = emptyDiceState(); render(); };
+		}
+	}
+	document.addEventListener("astro:page-load", initializeDice);
+</script>
+<style>
+	.dice-experiment { min-width: 0; font-size: .9375rem; line-height: 1.8; }
+	p { margin-block: .75rem; }
+	.choices, .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+	button { touch-action: manipulation; min-height: 44px; padding: .45rem .8rem; border: 1px solid var(--paper-line); border-radius: .35rem; color: var(--color-accent); cursor: pointer; font: inherit; }
+	.choices button { flex: 1; padding-inline: .35rem; }
+	button[aria-pressed="true"], [data-add] { background: color-mix(in srgb, var(--color-accent) 10%, transparent); border-color: var(--color-accent); }
+	button:hover { background: color-mix(in srgb, var(--color-accent) 16%, transparent); }
+	button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+	button:disabled { opacity: .5; cursor: default; }
+	figure { margin: 1rem 0; }
+	svg { display: block; width: 100%; max-width: 32rem; margin-inline: auto; height: auto; overflow: visible; }
+	.bars { fill: var(--color-accent); opacity: .8; }
+	.axis { fill: var(--color-muted); font-size: 14px; }
+	.baseline { fill: none; stroke: var(--color-muted); stroke-width: 1; }
+	.reference { stroke: var(--color-accent-2); stroke-dasharray: 3 4; opacity: .7; }
+	figcaption, .fine { color: var(--color-muted); font-size: .8125rem; line-height: 1.8; }
+	summary { cursor: pointer; min-height: 44px; padding-block: .6rem; }
+	.readout { font-size: .875rem; font-variant-numeric: tabular-nums; color: var(--color-accent-2); }
+	@media (scripting: none) { .choices, .actions { display: none; } }
+</style>

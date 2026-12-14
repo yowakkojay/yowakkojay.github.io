@@ -11,6 +11,9 @@ tags:
   - streamvln
 ---
 
+import Experiment from "@/components/lab/Experiment.astro";
+import NavigationExperiment from "@/components/lab/NavigationExperiment.astro";
+
 前段时间阿里达摩院开源了 [RynnBrain](https://github.com/alibaba-damo-academy/RynnBrain)（[arXiv: 2602.14979](https://arxiv.org/abs/2602.14979)），一个面向具身智能的基础模型系列。里面有个专门做视觉语言导航（VLN）的变体 RynnBrain-Nav，打法很简单：基座架构不动，直接在导航数据上微调，就把之前 StreamVLN 的 SOTA 刷掉了。我最近正好在看 VLN 方向的工作，就把论文里导航相关的部分读了一遍，整理成这篇笔记。
 
 ## 一、什么是视觉语言导航（VLN）？
@@ -77,6 +80,10 @@ $$
 $$
 
 $S_i$ 是这条回合成没成功，$\ell_i$ 是起点到目标的最短路径长度，$L_i$ 是实际走的长度。走得越绕，后面那项越小——光到得了还不行，路径还得短。
+
+<Experiment id="navigation" title="路过厨房门口，算成功吗？">
+  <NavigationExperiment />
+</Experiment>
 
 - **nDTW**（normalized Dynamic Time Warping）：路径保真度。先用动态时间规整算实际轨迹 $\hat{\tau}$ 和参考轨迹 $\tau^{*}$ 的偏差，再指数归一化：
 

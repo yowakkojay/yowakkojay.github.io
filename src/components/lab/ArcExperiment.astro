@@ -1,0 +1,142 @@
+---
+import { arcCells, frameComparisons } from "@/utils/arcExperiment";
+
+interface Props {
+	mode: "guess" | "compare";
+}
+
+const maxDifference = Math.max(...frameComparisons.map((row) => row.blocks + row.footer));
+---
+{Astro.props.mode === "guess" ? (
+	<arc-guess>
+		<p>左边是放大的提示。对照两边相同的位置，点一下右边还得变色的那块。</p>
+		<div class="boards">
+			<figure>
+				<figcaption>中间的小图</figcaption>
+				<div class="grid clues">
+					{arcCells.map(({ clue }) => <span data-color={clue}>{clue}</span>)}
+				</div>
+			</figure>
+			<figure>
+				<figcaption>第 3 步之后</figcaption>
+				<div class="grid choices">
+					{arcCells.map(({ row, col, color, coordinate, mismatch }, index) => color === "·"
+						? <span aria-hidden="true">·</span>
+						: <button type="button" data-cell={index} data-color={color} data-coordinate={coordinate}
+							data-answer={mismatch || undefined} aria-label={`第 ${row} 行第 ${col} 列，${color}色`} aria-pressed="false">
+							{color}
+						</button>
+					)}
+				</div>
+			</figure>
+		</div>
+		<div class="toolbar">
+			<button type="button" data-hint>给个提示</button>
+			<button type="button" data-reveal>看答案</button>
+			<button type="button" data-reset>重来</button>
+		</div>
+		<p role="status">左边一列已经对上了，正中间的点不用管。</p>
+	</arc-guess>
+) : (
+	<figure class="compare">
+		<figcaption>换个范围，看看变了多少个像素。</figcaption>
+		<fieldset>
+			<legend class="sr-only">选择比较范围</legend>
+			<label><input type="radio" name="arc-region" value="all" checked />比较整张图</label>
+			<label><input type="radio" name="arc-region" value="board" />忽略底栏</label>
+		</fieldset>
+		<div aria-live="polite" aria-atomic="true">
+			{frameComparisons.map(({ label, blocks, footer }) => (
+				<div class="comparison">
+					<div class="counts">
+						{label}
+						<strong><span class="whole">{blocks + footer}</span><span class="cropped">{blocks}</span> 个像素</strong>
+					</div>
+					<div class="bar" aria-hidden="true">
+						<span class="block-change" style={`width:${100 * blocks / maxDifference}%`} />
+						<span class="footer-change whole" style={`width:${100 * footer / maxDifference}%`} />
+					</div>
+				</div>
+			))}
+			<div class="legend" aria-hidden="true"><i class="block-change"></i>方块<i class="footer-change"></i>底栏</div>
+			<p class="whole">第 3 步和第 38 步差了 52 个像素。试试把最底下一行去掉。</p>
+			<p class="cropped">52 个全在底栏里！再看第一下，去掉底栏的 2 个像素，还剩一个 6 × 6 的方块。</p>
+		</div>
+	</figure>
+)}
+<script>
+	class ArcGuess extends HTMLElement {
+		connectedCallback() {
+			const status = this.querySelector<HTMLElement>('[role="status"]')!;
+			const initial = status.textContent;
+			const cells = this.querySelectorAll<HTMLButtonElement>("button[data-cell]");
+			const clues = this.querySelectorAll<HTMLElement>(".clues span");
+			const answer = this.querySelector<HTMLButtonElement>("[data-answer]")!;
+			const select = (cell?: HTMLButtonElement) => {
+				for (const button of cells) button.setAttribute("aria-pressed", String(button === cell));
+				clues.forEach((clue, i) => clue.classList.toggle("picked", String(i) === cell?.dataset.cell));
+			};
+
+			this.onclick = (event) => {
+				const button = (event.target as Element).closest("button");
+				if (!button) return;
+				if (button.hasAttribute("data-reset")) {
+					select();
+					status.textContent = initial;
+				} else if (button.hasAttribute("data-hint")) {
+					status.textContent = "白格对应红块，灰格对应蓝块。找找哪一格还没对上。";
+				} else {
+					const cell = button.hasAttribute("data-reveal") ? answer : button;
+					select(cell);
+					const coordinate = cell.dataset.coordinate;
+					if (cell === answer) {
+						status.textContent = `${button === answer ? "猜对了！" : "答案是"}${coordinate}，中间一行最右边。小图里是白格，这里还差一块红色。`;
+					} else {
+						const expected = cell.dataset.color === "红" ? "白" : "灰";
+						status.textContent = `${coordinate} 这里的${cell.dataset.color}块和小图里的${expected}格已经对上了。再试一格？`;
+					}
+				}
+			};
+		}
+	}
+	if (!customElements.get("arc-guess")) customElements.define("arc-guess", ArcGuess);
+</script>
+<style>
+	arc-guess, .compare { display: block; font-size: .9375rem; }
+	.boards { display: flex; align-items: center; justify-content: center; gap: clamp(1rem, 7vw, 3.5rem); margin-block: 1.25rem .5rem; }
+	.boards figure { text-align: center; }
+	.boards figcaption, .legend { color: var(--color-muted); font-size: .8125rem; }
+	.boards figcaption { margin-bottom: .625rem; }
+	.grid { display: grid; gap: 6px; grid-template-columns: repeat(3, 1fr); }
+	.grid > * { display: grid; place-items: center; border-radius: .25rem; font-weight: 600; aspect-ratio: 1; }
+	.clues { width: clamp(6.375rem, 29vw, 8rem); font-size: .8125rem; }
+	.choices { width: clamp(9.25rem, 45vw, 12rem); }
+	[data-color="白"] { background: #fff; color: #394451; border: 1px solid #98a0aa; }
+	[data-color="灰"] { background: #bac1cc; color: #313d4a; }
+	[data-color="红"] { background: #ce3745; color: white; }
+	[data-color="蓝"] { background: #2464c5; color: white; }
+	.picked, [aria-pressed=true] { outline: 2px solid var(--color-global-text); outline-offset: 2px; }
+	.choices button:focus-visible { box-shadow: inset 0 0 0 3px white; outline: 2px solid var(--color-global-text); }
+	.toolbar, fieldset, label, .counts, .legend { display: flex; align-items: center; }
+	.toolbar, fieldset { gap: 1.5rem; flex-wrap: wrap; row-gap: 0; }
+	.toolbar { justify-content: center; margin-bottom: .5rem; font-size: .875rem; color: var(--color-accent); }
+	button, label, input { cursor: pointer; }
+	button, label { min-height: 44px; min-width: 44px; touch-action: manipulation; }
+	label { gap: .4rem; }
+	fieldset { margin-block: .5rem; }
+	.comparison { margin-block: .75rem; }
+	.counts { justify-content: space-between; font-size: .875rem; }
+	strong { font: 600 .875rem var(--font-mono); }
+	.bar { display: flex; overflow: hidden; height: 1rem; margin-top: .3rem; border-radius: .125rem; background: color-mix(in srgb, var(--color-global-text) 7%, transparent); }
+	.block-change { background: var(--color-link); }
+	.footer-change { background: repeating-linear-gradient(120deg,#c06b11 0 3px,#efac59 3px 6px); }
+	.legend { gap: .4rem; margin-bottom: .75rem; }
+	.legend i { width: .875rem; height: .75rem; border-radius: 2px; }
+	.legend i + i { margin-left: .75rem; }
+	.compare:has([value=board]:checked) .whole, .compare:not(:has([value=board]:checked)) .cropped { display: none; }
+	[role=status], .compare p { min-height: 3.4em; }
+	@media (scripting: none) {
+		.toolbar { display: none; }
+		.choices button { pointer-events: none; }
+	}
+</style>

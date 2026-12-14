@@ -100,7 +100,16 @@ pinned: false
 
 首页的「第一次来？」在 `src/pages/index.astro` 的 `firstReads` 中维护，关于页的项目时间线在 `src/pages/about.astro` 的 `timeline` 中维护。两边都只展示已发布的内容。时间线里的 `date` 填实际参加比赛的年月。
 
-互动示例写在对应的 `.mdx` 正文中。归一化一文有 `#descent` 和 `#layers`，GRPO 一文有 `#grpo`，归并排序和机器狗两条手记各有 `#merge` 和 `#dog`。分享文章链接时带上锚点，就能直接展开示例。原有 `/lab/` 链接会跳转到相应位置。
+互动示例写在对应的 `.mdx` 正文中。分享文章链接时带上锚点，就能直接展开示例。原有 `/lab/` 链接会跳转到相应位置。
+
+| 文章或手记 | 实验锚点 |
+| --- | --- |
+| ARC-AGI-3 | `#arc` 猜下一步、`#arc-diff` 对比回放 |
+| RynnBrain-Nav | `#navigation` 试走和计分 |
+| 概率论与数理统计 | `#correlation` 拖动散点、`#dice` 掷骰子 |
+| 归一化 | `#descent` 梯度下降、`#layers` 归一化矩阵 |
+| GRPO | `#grpo` 组内奖励 |
+| 归并排序、机器狗 | `#merge` 排序稳定性、`#dog` 巡线 |
 
 在 `.mdx` 中按需导入 `src/components/lab/` 下的 `Experiment.astro` 和具体的实验组件。默认收起，给 `<Experiment>` 加上 `open` 可以让插图随正文显示。计算逻辑位于 `src/utils/`，用 `npm test` 校验。巡线示例展开并进入视口后才加载当前截图，切换画面后再取另一张。二值化固定在 192 × 124 像素，连续输入合并为每帧至多一次更新，页面隐藏或离开时取消待处理任务。
 
