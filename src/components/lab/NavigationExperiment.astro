@@ -1,7 +1,8 @@
-<navigation-experiment>
+<navigation-experiment data-mode="both">
 	<div class="toolbar">
 		<div role="group" aria-label="切换观察视角">
-			<button type="button" data-view="map" aria-pressed="true">俯视图</button>
+			<button type="button" data-view="both" aria-pressed="true">双视角</button>
+			<button type="button" data-view="map" aria-pressed="false">俯视图</button>
 			<button type="button" data-view="eyes" aria-pressed="false">第一人称</button>
 		</div>
 		<button type="button" data-nav-new>换一局 <span aria-hidden="true">↻</span></button>
@@ -13,10 +14,15 @@
 				<pattern id="nav-dots" width="30" height="30" patternUnits="userSpaceOnUse">
 					<circle cx="15" cy="15" r="1.6" fill="currentColor" opacity=".23" />
 				</pattern>
+				<radialGradient id="nav-sight" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="3">
+					<stop offset="0" stop-color="var(--color-link)" stop-opacity=".52"/>
+					<stop offset="1" stop-color="var(--color-link)" stop-opacity=".08"/>
+				</radialGradient>
 			</defs>
 			<rect class="floor" width="420" height="300" rx="4" />
 			<rect width="420" height="300" fill="url(#nav-dots)" />
 			<path class="range" />
+			<polygon data-nav-sight fill="url(#nav-sight)" />
 			<path class="walls" />
 			<circle class="start" r="5" />
 			<path data-nav-path />
@@ -31,8 +37,12 @@
 				<path d="M9 0L-6 -7L-3 0L-6 7Z" fill="var(--color-global-bg)" />
 			</g>
 		</svg>
+		<div class="camera">
+			<canvas width="1" height="1" aria-label="当前房间的第一人称示意图"></canvas>
+			<span>加载第一人称画面…</span>
+		</div>
 	</div>
-	<p class="legend">箭头是你，圆毯周围的浅色格子都算到达。</p>
+	<p class="legend"></p>
 	<div class="actions" role="group" aria-label="导航动作">
 		<button type="button" data-nav-action="left">↶ 左转</button>
 		<button type="button" data-nav-action="forward">前进</button>
@@ -54,7 +64,7 @@
 	</div>
 	<details>
 		<summary>这局怎么算分？</summary>
-		<p>这里的户型和指令都是随机生成的。想试试模型看不到地图是什么感觉，可以先切换到第一人称，再点「换一局」。</p>
+		<p>这里的户型和指令都是随机生成的。双视角下，地图上的箭头和扇形指向你眼前的方向。想试试只靠门牌认路，可以切到「第一人称」再换一局。</p>
 		<p>为了少点几下，每步走 1.5 米，每次转 90°。转向和撞墙不算路程。按下停止时，沿可走的路离圆毯不超过 3 米就算成功。停下前进过这个范围，OS 就是 1。</p>
 		<p>这局到圆毯中心的最短路程是 <strong data-shortest></strong> 米。成功时用它除以实际路程就得到 SPL，最高 1 分。没停在目标范围内，SPL 就是 0。</p>
 	</details>
@@ -71,28 +81,54 @@
 	const y = (cell: number) => row(cell) * 30 + 15;
 	const translate = (cell: number) => `translate(${x(cell)} ${y(cell)})`;
 
+	type View = "both" | "map" | "eyes";
 	class NavigationExperiment extends HTMLElement {
 		private state?: NavState;
 		private events?: AbortController;
-		private eyes = false;
+		private view: View = "both";
 		private draw?: typeof import("@/utils/navigationView").drawNavigationView;
 		private loading = false;
-		private wantsEyes = false;
 		private frame = 0;
+
+		private cameraVisible() {
+			return this.isConnected && this.view !== "map" && this.closest("details")?.open;
+		}
 
 		private releaseFrame() {
 			cancelAnimationFrame(this.frame);
 			this.frame = 0;
 			const canvas = this.querySelector("canvas");
 			if (canvas && canvas.width > 1) canvas.width = canvas.height = 1;
+			this.querySelector("[data-nav-sight]")?.removeAttribute("points");
 		}
 
-		private paint() {
-			if (this.frame) return;
+		// 等实验真正展开再取渲染模块。加载期间切换视角、换局或折叠，都以最新状态为准。
+		private async paint() {
+			if (this.frame || this.loading || !this.cameraVisible()) return;
+			const canvas = this.querySelector("canvas")!;
+			if (!this.draw) {
+				this.loading = true;
+				try {
+					const { drawNavigationView } = await import("@/utils/navigationView");
+					if (!canvas.getContext("2d")) throw new Error("No canvas support");
+					this.draw = drawNavigationView;
+				} catch {
+					if (this.cameraVisible()) {
+						this.changeView("map");
+						this.querySelector("[data-nav-status]")!.textContent = "第一人称画面加载失败，仍可用俯视图试走。";
+					}
+					return;
+				} finally {
+					this.loading = false;
+				}
+			}
+			if (!this.cameraVisible()) return;
 			this.frame = requestAnimationFrame(() => {
 				this.frame = 0;
-				if (this.eyes && this.state && this.closest("details")?.open) {
-					this.draw?.(this.querySelector("canvas")!, this.state);
+				if (!this.state || !this.draw || !this.cameraVisible()) return;
+				const sight = this.draw(canvas, this.state);
+				if (this.view === "both") {
+					this.querySelector("[data-nav-sight]")!.setAttribute("points", sight);
 				}
 			});
 		}
@@ -105,23 +141,25 @@
 			const init = () => {
 				if (panel && !panel.open) this.releaseFrame();
 				else if (!this.state) this.newTask();
-				else if (this.eyes) this.paint();
+				else void this.paint();
 			};
-			panel?.addEventListener("toggle", init, { signal });
+			panel?.addEventListener("toggle", () => {
+				init();
+				if (panel.open && this.view === "both") this.fitControls();
+			}, { signal });
 			init();
 			this.addEventListener("click", (event) => {
 				const button = (event.target as Element).closest("button");
 				if (!this.state || !button || button.disabled) return;
 				const { navAction, navPreset, view } = button.dataset;
 				if (button.hasAttribute("data-nav-new")) return this.newTask();
-				if (view) return void this.changeView(view === "eyes");
+				if (view) return this.changeView(view as View);
 				if (navPreset) {
 					this.state = navPreset === "reset" ? createNavigation(this.state.task)
 						: navigationPreset(this.state.task, navPreset as NavPreset);
 				} else if (navAction) {
 					this.state = navigationStep(this.state, navAction as NavAction);
 				}
-				if (this.state.stopped) this.wantsEyes = this.eyes = false;
 				this.render();
 			}, { signal });
 		}
@@ -131,31 +169,22 @@
 			this.releaseFrame();
 		}
 
-		private async changeView(eyes: boolean) {
-			this.wantsEyes = eyes;
-			if (eyes && !this.draw) {
-				if (this.loading) return;
-				this.loading = true;
-				const button = this.querySelector<HTMLButtonElement>('[data-view="eyes"]')!;
-				button.textContent = "加载中…";
-				try {
-					const {drawNavigationView} = await import("@/utils/navigationView");
-					if (!this.isConnected || !this.wantsEyes || !this.closest("details")?.open) return;
-					const canvas = document.createElement("canvas");
-					if (!canvas.getContext("2d")) throw new Error("No canvas support");
-					this.draw = drawNavigationView;
-					canvas.setAttribute("aria-label", "当前房间的第一人称示意图");
-					this.querySelector(".stage")!.append(canvas);
-				} catch {
-					this.querySelector("[data-nav-status]")!.textContent = "视角加载失败，仍可用俯视图试走。";
-					return;
-				} finally {
-					button.textContent = "第一人称";
-					this.loading = false;
-				}
+		// 小屏刚展开时，只滚动露出操作区所需的距离。沿用页面为底栏预留的间距。
+		private fitControls() {
+			const box = this.getBoundingClientRect();
+			if (box.top < 0 || box.top > window.innerHeight) return;
+			this.querySelector(".actions")!.scrollIntoView({ block: "nearest", behavior: "instant" });
+		}
+
+		private changeView(view: View) {
+			this.view = view;
+			this.dataset.mode = view;
+			for (const button of this.querySelectorAll<HTMLButtonElement>("[data-view]")) {
+				button.setAttribute("aria-pressed", String(button.dataset.view === view));
 			}
-			this.eyes = eyes;
+			if (view === "map") this.releaseFrame();
 			this.render();
+			if (view === "both") this.fitControls();
 		}
 
 		private newTask() {
@@ -198,21 +227,17 @@
 			const s = this.state!;
 			const m = navigationMetrics(s);
 			const room = s.task.rooms[s.task.owners[s.position]!]!.name;
-			for (const b of this.querySelectorAll<HTMLButtonElement>("[data-view]")) {
-				b.setAttribute("aria-pressed", String(this.eyes === (b.dataset.view === "eyes")));
-			}
-			this.classList.toggle("first-person",this.eyes);
-			this.querySelector(".legend")!.textContent = this.eyes
-				? "青绿色是门框，按停止后回到俯视图。"
-				: "箭头是你，圆毯周围的浅色格子都算到达。";
-			if (this.eyes) {
-				this.paint();
-			} else {
-				this.releaseFrame();
-				this.querySelector("[data-nav-agent]")!.setAttribute("transform",`${translate(s.position)} rotate(${s.heading * 90})`);
-				this.querySelector("[data-nav-path]")!.setAttribute("d",
-					s.trail.map(([a,b])=>`M${x(a)} ${y(a)}L${x(b)} ${y(b)}`).join(""));
-			}
+			const facing = headings[s.heading];
+			this.querySelector(".legend")!.textContent = this.view === "eyes"
+				? "青绿色是门框，门牌上写着下一间房。"
+				: this.view === "map" ? "箭头是你，圆毯周围的浅色格子都算到达。"
+				: `${room} · 面朝地图${facing}方 ${["→", "↓", "←", "↑"][s.heading]}`;
+			const pose = `${translate(s.position)} rotate(${s.heading * 90})`;
+			this.querySelector("[data-nav-agent]")!.setAttribute("transform", pose);
+			this.querySelector("[data-nav-sight]")!.setAttribute("transform", pose + " scale(30)");
+			this.querySelector("[data-nav-path]")!.setAttribute("d",
+				s.trail.map(([a,b])=>`M${x(a)} ${y(a)}L${x(b)} ${y(b)}`).join(""));
+			void this.paint();
 			for (const key of ["sr","os","ne","spl"] as const) {
 				this.querySelector(`[data-metric="${key}"]`)!.textContent = !s.stopped ? "—" :
 					key === "ne" ? m.ne+" m" : key === "spl" ? m.spl.toFixed(2) : String(m[key]);
@@ -221,10 +246,11 @@
 			const status = this.querySelector("[data-nav-status]")!;
 			if (!s.stopped) {
 				let hint = `距圆毯 ${m.ne} 米。`;
-				if (this.eyes) {
+				if (this.view !== "map") {
 					const exits = s.task.exits[s.position]!;
 					const ahead = exits[s.heading]!;
-					hint = ahead < 0 ? "前面是墙，转个弯吧。" : "沿着门牌找找看。";
+					if (ahead < 0) hint = "前面是墙，转个弯吧。";
+					else if (this.view === "eyes") hint = "沿着门牌找找看。";
 					for (const turn of [0, 1, 3]) {
 						const neighbor = exits[(s.heading + turn) % 4]!;
 						if (neighbor < 0 || s.task.owners[neighbor] === s.task.owners[s.position]) continue;
@@ -235,7 +261,8 @@
 				}
 				if (s.blocked) hint = "碰到墙了，转个弯试试。";
 				else if (m.ne <= NAV_THRESHOLD) hint = "已到范围内，可以停了。";
-				status.textContent = `${room} · ${this.eyes ? "" : "朝"+headings[s.heading]+" · "}走了 ${m.length} 米。 ${hint}`;
+				const location = this.view === "both" ? "" : this.view === "map" ? `${room} · 朝${facing} · ` : `${room} · `;
+				status.textContent = `${location}走了 ${m.length} 米。${hint}`;
 				return;
 			}
 			let message = "还没走到。点重来，再试一次？";
@@ -247,7 +274,7 @@
 	if (!customElements.get("navigation-experiment")) customElements.define("navigation-experiment", NavigationExperiment);
 </script>
 <style>
-	navigation-experiment { display:block; font-size:.9375rem; line-height:1.6; }
+	navigation-experiment { display:block; container-type:inline-size; font-size:.9375rem; line-height:1.6; }
 	.toolbar, .toolbar div { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
 	button { cursor:pointer; touch-action:manipulation; min-height:44px; min-width:44px; font-size:.875rem; }
 	button:focus-visible, summary:focus-visible { outline:2px solid var(--color-accent);outline-offset:2px; }
@@ -257,11 +284,32 @@
 	.toolbar button[aria-pressed=true] { color:var(--color-accent);border-color:currentColor; }
 	.toolbar [data-nav-new] { color:var(--color-accent); }
 	[data-instruction] { margin:.65rem 0; min-height:3.2em; text-wrap:pretty; }
-	.stage { max-width:27rem; margin-inline:auto; aspect-ratio:14/10; }
-	svg, .stage :global(canvas) { display:block; width:100%; height:auto; }
-	.stage :global(canvas) { border-radius:.35rem; }
-	.first-person svg, navigation-experiment:not(.first-person) .stage :global(canvas) { display:none; }
-	svg { overflow:visible; padding:3px; }
+	.stage { display:grid; align-items:center; gap:.75rem; margin-inline:auto; max-width:27rem; }
+	[data-mode=both] .stage { max-width:none; grid-template-columns:repeat(2,minmax(0,1fr)); }
+	[data-mode=eyes] svg, [data-mode=map] .camera, [data-mode=eyes] [data-nav-sight] { display:none; }
+	.camera { position:relative; overflow:hidden; border-radius:.35rem; background:var(--paper-line); }
+	svg, .camera { width:100%; aspect-ratio:14/10; }
+	svg { display:block; overflow:visible; padding:3px; }
+	canvas { display:block; width:100%; height:100%; }
+	.camera span { position:absolute; inset:0; display:grid; place-items:center; color:var(--color-muted); font-size:.8125rem; }
+	canvas:not([width="1"]) + span { display:none; }
+	@container (width < 33rem) {
+		[data-mode=both] .stage {
+			grid-template-columns:1fr;
+			max-width:clamp(13.25rem, calc(70svh - 18rem), 22rem);
+			gap:.4rem;
+		}
+		[data-mode=both] .labels { font-size:21px; }
+		.toolbar div { gap:.75rem; }
+		[data-mode=both] [data-instruction] { margin:.4rem 0; }
+	}
+	@media (width < 48rem) {
+		:global(#navigation:target) { scroll-margin-block-start:4.75rem; }
+	}
+	@media (height < 30rem) and (orientation: landscape) {
+		[data-mode=both] .stage { max-width:clamp(19rem, calc(280svh - 41rem), 100%); }
+		[data-mode=both] .labels { font-size:22px; }
+	}
 	.floor, .walls { stroke:var(--color-muted); stroke-width:4; fill:color-mix(in srgb,var(--color-muted) 3%,transparent); stroke-linecap:round; }
 	.walls { fill:none; }
 	.range { fill:color-mix(in srgb,var(--color-accent) 16%,transparent); }
@@ -272,8 +320,10 @@
 	.disc { fill:var(--color-accent-2);stroke:var(--color-global-bg);stroke-width:2; }
 	.legend, [data-nav-status] { font-size:.8125rem; margin:.55rem 0; }
 	.legend { text-align:center;color:var(--color-muted); }
+	[data-mode=both] .legend { font-weight:600; color:var(--color-link); margin:.4rem 0; }
 	[data-nav-status] { min-height:3.2em; }
 	.actions,dl,.presets { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.4rem; }
+	.actions { scroll-margin-block-end:.6rem; }
 	.actions button { border:1px solid var(--paper-line);border-radius:5px; }
 	.actions [data-nav-action=stop], .actions button:enabled:hover { border-color:var(--color-accent);color:var(--color-accent); }
 	.actions [data-nav-action=forward] {background:color-mix(in srgb,var(--color-accent) 8%,transparent);}

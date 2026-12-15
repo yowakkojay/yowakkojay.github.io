@@ -24,11 +24,11 @@ const directions = [
 ] as const;
 
 /** A single, dependency-free frame. All opaque edges come from the collision table. */
-export function drawNavigationView(canvas: HTMLCanvasElement, state: NavState): void {
+export function drawNavigationView(canvas: HTMLCanvasElement, state: NavState): string {
 	if (canvas.width !== W) canvas.width = W;
 	if (canvas.height !== H) canvas.height = H;
 	const ctx = canvas.getContext("2d");
-	if (!ctx) return;
+	if (!ctx) return "";
 	const { task } = state;
 	const wallPaint = ["#54837948", "#83684d45", "#8189534a", "#476c9244", "#9c655e3a", "#7870a33d"];
 	const forward = directions[state.heading] ?? directions[0];
@@ -112,6 +112,8 @@ export function drawNavigationView(canvas: HTMLCanvasElement, state: NavState): 
 	rug(0.34, "#d48158", "#efd0a2");
 	rug(0.1, "#efd0a2");
 	const strips = 420;
+	// 复用画面射线绘制地图上的朝向扇形，坐标以玩家为原点、向右为正前方。
+	let sight = "0,0";
 	const labels = new Map<
 		string,
 		{ start: number; end: number; depth: number; name: string; columns: number[] }
@@ -151,7 +153,13 @@ export function drawNavigationView(canvas: HTMLCanvasElement, state: NavState): 
 					name: owner === undefined ? "" : (task.rooms[owner]?.name ?? ""),
 				});
 			}
-			if (next < 0 || (door && (offset < 0.07 || offset > 0.93))) break;
+			if (next < 0 || (door && (offset < 0.07 || offset > 0.93))) {
+				if (column % 7 === 0 || column === strips - 1) {
+					const depth = Math.min(distance, 3 / Math.hypot(1, u));
+					sight += ` ${depth.toFixed(3)},${(u * depth).toFixed(3)}`;
+				}
+				break;
+			}
 			if (vertical) {
 				x += sx;
 				tx += deltaX;
@@ -225,4 +233,5 @@ export function drawNavigationView(canvas: HTMLCanvasElement, state: NavState): 
 	vignette.addColorStop(1, "#273e3320");
 	ctx.fillStyle = vignette;
 	ctx.fillRect(0, 0, W, H);
+	return sight;
 }

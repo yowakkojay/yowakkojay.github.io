@@ -111,7 +111,7 @@ pinned: false
 | GRPO | `#grpo` 组内奖励 |
 | 归并排序、机器狗 | `#merge` 排序稳定性、`#dog` 巡线 |
 
-导航的户型、门、起点和指令在展开时生成。俯视图和第一人称视角共用通行规则，后者按需加载。另一个示例使用 [RxR](https://github.com/google-research-datasets/RxR)（Ku et al., 2020，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）的 `val_seen` 标注。核对 `src/data/rxrExamples.ts` 时，按 `instruction_id` 配对 guide 与 follower 的 100588、105595、110204 三条记录，依次给参考和跟随路线中的不同视点分配字母，保留原始评分，中文指令为概述。未包含 [Matterport3D](https://kaldir.vc.in.tum.de/matterport/MP_TOS.pdf) 全景或房屋模型。
+导航的户型、门、起点和指令在展开时生成。默认双视角，俯视图和第一人称共用位置和朝向。第一人称模块只在展开且需要时加载，地图扇形复用同一帧的射线数据。另一个示例使用 [RxR](https://github.com/google-research-datasets/RxR)（Ku et al., 2020，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）的 `val_seen` 标注。核对 `src/data/rxrExamples.ts` 时，按 `instruction_id` 配对 guide 与 follower 的 100588、105595、110204 三条记录，依次给参考和跟随路线中的不同视点分配字母，保留原始评分，中文指令为概述。未包含 [Matterport3D](https://kaldir.vc.in.tum.de/matterport/MP_TOS.pdf) 全景或房屋模型。
 
 在 `.mdx` 中按需导入 `src/components/lab/` 下的 `Experiment.astro` 和具体的实验组件。默认收起，给 `<Experiment>` 加上 `open` 可以让插图随正文显示。计算逻辑位于 `src/utils/`，用 `npm test` 校验。巡线示例展开并进入视口后才加载当前截图，切换画面后再取另一张。二值化固定在 192 × 124 像素，连续输入合并为每帧至多一次更新，页面隐藏或离开时取消待处理任务。
 
