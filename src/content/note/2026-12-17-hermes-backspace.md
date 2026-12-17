@@ -2,9 +2,9 @@
 title: 退格键怎么还会打字？
 description: 在 Hermes 里按了三下退格，又按了一次 Ctrl+C，输入框里多了 35 个字符。就这么给 Hermes 提了个 issue。
 previewImage:
-  src: ../../assets/notes/hermes-issue-88221.png
-  alt: "我在 Hermes 提的 GitHub issue #88221，标题里就有退格键打出来的那串字符，状态为已关闭。"
-  caption: 8 月 17 日提的 issue，三天后修好了
+  src: ../../assets/notes/hermes-issue-88221-preview.png
+  alt: "GitHub 的 NousResearch / hermes-agent 仓库，yowakkojay 在 8 月 17 日提交的 issue #88221 已关闭。"
+  caption: 我给 Hermes 提的 issue，三天后修好了
 publishDate: 2026-08-17T14:54:53+08:00
 kind: short
 draft: false
@@ -24,7 +24,7 @@ draft: false
 
 我把本地试过的改法写进了 [issue](https://github.com/NousResearch/hermes-agent/issues/88221)。
 
-![我在 GitHub 提的 Hermes issue #88221，截图里能看到退格和 Ctrl+C 打出来的两串字符，以及关联的修复 #90561。](../../assets/notes/hermes-issue-88221.png)
+![NousResearch / hermes-agent 的 issue #88221，截图里能看到退格和 Ctrl+C 打出来的两串字符，以及关联的修复 #90561。](../../assets/notes/hermes-issue-88221.png)
 
 很快就有人提了个 PR。我拿来一试，Num Lock 是好了，换成 Caps Lock，退格键又能打字了。
 
