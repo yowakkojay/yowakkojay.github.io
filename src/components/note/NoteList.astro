@@ -3,6 +3,7 @@ import { Image } from "astro:assets";
 import { type CollectionEntry, render } from "astro:content";
 import { siteConfig } from "@/site.config";
 import { openingAddendumMonth } from "@/utils/addendum";
+import { countExperiments } from "@/utils/experiments";
 import { noteSections } from "@/utils/journal";
 
 interface Props {
@@ -30,6 +31,7 @@ const dateFormat = new Intl.DateTimeFormat(siteConfig.date.locale, {
 			);
 			const headingId = `note-${note.id}`;
 			const addendumMonth = openingAddendumMonth(note.body);
+			const experiments = countExperiments(note.body);
 			return (
 				<li>
 					<article>
@@ -45,6 +47,7 @@ const dateFormat = new Intl.DateTimeFormat(siteConfig.date.locale, {
 									<span aria-hidden="true" class="day text-accent" set:text={day} />
 								</time>
 								<span class="kind">{noteSections[kind].label}</span>
+								{experiments > 0 && <span class="experiment-mark"><span aria-hidden="true" class="bg-accent inline-block size-1.5 rounded-full"></span>含互动实验</span>}
 								{addendumMonth && <span class="addendum-date"><time datetime={addendumMonth}>{addendumMonth.replace("-", ".")}</time> 补记</span>}
 							</div>
 							<div class="min-w-0">
@@ -106,6 +109,13 @@ const dateFormat = new Intl.DateTimeFormat(siteConfig.date.locale, {
 		font-variant-numeric: tabular-nums;
 	}
 	.addendum-date {
+		font-size: 0.6875rem;
+		white-space: nowrap;
+	}
+	.experiment-mark {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.375rem;
 		font-size: 0.6875rem;
 		white-space: nowrap;
 	}

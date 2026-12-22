@@ -2,6 +2,7 @@
 import type { CollectionEntry } from "astro:content";
 import { getCategoryInfo } from "@/data/categories";
 import { notebookDate } from "@/utils/date";
+import { countExperiments } from "@/utils/experiments";
 
 interface Props {
 	post: CollectionEntry<"post">;
@@ -12,6 +13,7 @@ interface Props {
 const { post, withDesc, shortDate, as: Heading = "h3" } = Astro.props;
 const { category, draft, title, description, publishDate, pinned } = post.data;
 const formatted = notebookDate(publishDate);
+const experiments = countExperiments(post.body);
 ---
 
 <a class:list={["archive-entry", { compact: shortDate }]} href={`/posts/${post.id}/`}>
@@ -21,8 +23,8 @@ const formatted = notebookDate(publishDate);
 	<div>
 		<Heading class="entry-title">{draft && <span class="text-accent">草稿 · </span>}{title}</Heading>
 		{withDesc && <p class="text-muted mt-2 line-clamp-2 text-[0.9375rem] leading-7">{description}</p>}
-		{(category || pinned) && <div class="text-muted mt-1 text-[0.8125rem] leading-[1.375rem]">
-			{pinned && <span class="text-accent me-2">置顶</span>}{category && getCategoryInfo(category).name}
+		{(category || pinned || experiments > 0) && <div class="text-muted mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[0.8125rem] leading-[1.375rem]">
+			{pinned && <span class="text-accent">置顶</span>}{category && <span>{getCategoryInfo(category).name}</span>}{experiments > 0 && <span class="inline-flex items-center gap-1.5 whitespace-nowrap"><span aria-hidden="true" class="bg-accent inline-block size-1.5 rounded-full"></span>含互动实验</span>}
 		</div>}
 	</div>
 </a>
