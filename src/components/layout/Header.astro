@@ -87,14 +87,14 @@ import { menuLinks, siteConfig } from "@/site.config";
 		--rim-pink: rgb(250 215 229 / 40%);
 		--glass-glow: rgb(255 255 255 / 24%);
 		--glass-shadow: rgb(26 36 48 / 9%);
-		/* 浅底上用蓝灰玻璃和明暗清楚的边缘标出滑块。 */
-		--chip-fill: rgb(56 78 109 / 22%);
-		--chip-ring: rgb(49 65 90 / 62%);
+		/* 浅底上用暖纸墨玻璃与低饱和朱砂标出滑块，与全站亮色纸面主题统一。 */
+		--chip-fill: color-mix(in srgb, var(--color-accent) 10%, rgb(255 255 255 / 32%));
+		--chip-ring: color-mix(in srgb, var(--color-accent) 34%, transparent);
 		--chip-ring-width: 1px;
-		--chip-shadow: rgb(36 56 85 / 16%);
-		--chip-highlight: rgb(255 255 255 / 90%);
-		--chip-accent: #1954a4;
-		--chip-drag-accent-weight: 100%;
+		--chip-shadow: rgb(48 26 22 / 11%);
+		--chip-highlight: rgb(255 255 255 / 92%);
+		--chip-accent: var(--color-accent);
+		--chip-drag-accent-weight: 75%;
 		--chip-drag-glow: rgb(255 255 255 / 45%);
 		--chip-lift-shadow: rgb(0 0 0 / 16%);
 		isolation: isolate;
