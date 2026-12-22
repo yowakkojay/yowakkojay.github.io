@@ -45,7 +45,9 @@ Astro 7（静态输出）+ Tailwind CSS 4 + TypeScript，基于 Astro Cactus 主
 
 ## Evidence on Hand
 
-- 6 篇已发布文章（2025-07 至 2026-08）：PyTorch on Windows、概率统计、GRPO+Qwen+GSM8K、归一化、AI workflow、RynnBrain-Nav。
+- 7 篇已发布文章（2025-07 至 2026-12）：PyTorch on Windows、概率统计、GRPO+Qwen+GSM8K、归一化、AI workflow、RynnBrain-Nav、ARC-AGI-3。
+- 8 篇已发布手记（2023-07 至 2026-12）：4 篇早年比赛复盘（含补写）、2 篇 2026 比赛短笔记、1 篇随笔、1 篇开源 issue 短笔记。
+- 9 个内嵌交互实验组件（共 11 处 `<Experiment>` 嵌入），分散在相关文章与手记中。
 - 无客户证言 / 数据看板 / 第三方评测（个人博客性质，属正常缺失，后续工作不得虚构此类内容）。
 
 ## Product Principles

@@ -13,6 +13,6 @@ draft: false
 
 我们仨一起定方案，用 Qoder 把网站做了出来。后来我把作品发到小红书，还拿了个分享传播奖。
 
-![印像工坊里，左边是橘猫的原图，中间是加了底座的立牌预览。](/images/qoder-yinxiang-workshop/standee.png)
+![印像工坊里，左边是橘猫的原图，中间是加了底座的立牌预览。](../../assets/notes/yinxiang-standee-full.png)
 
 [比赛主页](https://tianchi.aliyun.com/competition/entrance/532536/introduction) · [印像工坊](https://tietie-studio-jvd7szeaaym.qoder.zone/) · [我们在天池发的参赛帖](https://tianchi.aliyun.com/forum/post/1119659) · [官方获奖公示](https://tianchi.aliyun.com/competition/entrance/532536/customize922)
