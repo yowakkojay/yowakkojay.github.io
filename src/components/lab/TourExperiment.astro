@@ -1,0 +1,234 @@
+---
+import { tourMaps, tourMatrix, tourRoute } from "@/utils/tourGuide";
+
+const endpoints = ["武科大", "武科带"];
+---
+
+<campus-tour>
+	<fieldset class="editions">
+		<legend class="sr-only">选择地图版本</legend>
+		{tourMaps.map(({ month }, i) => (
+			<label>
+				<input type="radio" name="tour-edition" value={i} checked={i === 0} />
+				<span>{month}版</span>
+			</label>
+		))}
+	</fieldset>
+	{tourMaps.map((map, index) => {
+		const { places, edges } = map;
+		const start = places.findIndex(([name]) => name === endpoints[0]);
+		const end = places.findIndex(([name]) => name === endpoints[1]);
+		const initial = tourRoute(map, start, end);
+		return (
+			<div data-edition={index} hidden={index !== 0}>
+				<div class="stops">
+					{["起点", "终点"].map((label, which) => (
+						<label>
+							{label}
+							<select>
+								{places.map(([name], i) => (
+									<option value={i} selected={name === endpoints[which]}>{name}</option>
+								))}
+							</select>
+						</label>
+					))}
+				</div>
+				<svg viewBox="0 0 420 252" aria-hidden="true" class="diagram">
+					{edges.map(([a, b, weight]) => {
+						const [, , x1, y1] = places[a]!;
+						const [, , x2, y2] = places[b]!;
+						const x = (x1 + x2) / 2;
+						const y = (y1 + y2) / 2;
+						const w = weight === 1 ? 24 : 42;
+						return (
+							<g data-road class:list={{ active: initial.path.includes(a) && initial.path.includes(b) }}>
+								<line x1={x1} y1={y1} x2={x2} y2={y2} />
+								<rect x={x-w/2} y={y-12} width={w} height="24" rx="4" />
+								<text x={x} y={y+5.5}>{weight}</text>
+							</g>
+						);
+					})}
+					{places.map(([name, , x, y], i) => (
+						<g data-place class:list={{ active: initial.path.includes(i) }}>
+							<rect x={x-44} y={y-21} width="88" height="42" rx="6" />
+							<text x={x} y={y+6.5}>{name}</text>
+						</g>
+					))}
+				</svg>
+				<div aria-live="polite" aria-atomic="true">
+					<div class="result">
+						<strong data-route>{initial.directions}</strong>
+						<span>最短距离 <b data-distance>{initial.distance}</b></span>
+					</div>
+					<p class="remark">原景点介绍 · <span data-remark>{places[end]![0]}「{places[end]![1]}」</span></p>
+				</div>
+				<details class="matrix">
+					<summary>隐藏菜单 <code>999</code> · 查看邻接矩阵</summary>
+					<p>当时在菜单里输入 <code>999</code> 就会打印这张表。每个数是两个景点之间直达的距离，<code>INF</code> 表示没有直达的路。</p>
+					<table>
+						<caption class="sr-only">2023 年{map.month}版邻接矩阵</caption>
+						<thead><tr><td></td>{places.map(([name]) => <th scope="col"><span>{name}</span></th>)}</tr></thead>
+						<tbody>
+							{tourMatrix(map).map((row, i) => (
+								<tr>
+									<th scope="row">{places[i]![0]}</th>
+									{row.map((d) => <td class:list={{ linked: d > 0 && Number.isFinite(d) }}>{Number.isFinite(d) ? d : "INF"}</td>)}
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</details>
+			</div>
+		);
+	})}
+	<p class="source">按 2023 年两版课设数据重画，图上的数字是测试数据。</p>
+	<noscript>图中是 3 月版的路线，打开 JavaScript 可以切换版本和起终点。</noscript>
+</campus-tour>
+
+<script>
+	import { tourMaps, tourRoute } from "@/utils/tourGuide";
+
+	class CampusTour extends HTMLElement {
+		connectedCallback() {
+			const panels = this.querySelectorAll<HTMLElement>("[data-edition]");
+			const update = () => {
+				const index = Number(this.querySelector<HTMLInputElement>("input:checked")?.value ?? 0);
+				panels.forEach((panel, i) => {
+					panel.hidden = index !== i;
+				});
+				const panel = panels[index]!;
+				const map = tourMaps[index]!;
+				const stops = panel.querySelectorAll("select");
+				const start = stops[0]!.selectedIndex;
+				const end = stops[1]!.selectedIndex;
+				const { path, directions, distance } = tourRoute(map, start, end);
+				panel.querySelectorAll("[data-place]").forEach((place, i) => {
+					place.classList.toggle("active", path.includes(i));
+				});
+				panel.querySelectorAll("[data-road]").forEach((road, i) => {
+					const [a, b] = map.edges[i]!;
+					const active = path.some((id, n) =>
+						(id === a && path[n+1] === b) || (id === b && path[n+1] === a)
+					);
+					road.classList.toggle("active", active);
+				});
+				const [name, description] = map.places[end]!;
+				panel.querySelector("[data-route]")!.textContent = directions;
+				panel.querySelector("[data-distance]")!.textContent = String(distance);
+				panel.querySelector("[data-remark]")!.textContent = `${name}「${description}」`;
+			};
+			this.onchange = update;
+			update();
+		}
+	}
+
+	if (!customElements.get("campus-tour")) customElements.define("campus-tour", CampusTour);
+</script>
+
+<style>
+	campus-tour {
+		--ink: var(--color-accent);
+		--paper: var(--color-global-bg);
+		--tint: color-mix(in srgb, var(--ink) 8%, var(--paper));
+		--rule: var(--paper-line);
+		display: block;
+		font-size: 0.9375rem;
+		line-height: 1.65;
+	}
+	.editions, .stops, .stops label, .result {
+		display: flex;
+		align-items: center;
+	}
+	.editions {
+		float: left;
+		min-width: 0;
+		gap: 4px;
+		border: 0;
+		margin: 0;
+		padding: 0;
+	}
+	.editions label { position: relative; cursor: pointer; }
+	.editions input {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		opacity: 0;
+		cursor: pointer;
+	}
+	.editions span {
+		display: block;
+		border-radius: 6px;
+		padding: 0 14px;
+		line-height: 44px;
+		color: var(--color-muted);
+	}
+	.editions input:checked + span {
+		background: var(--tint);
+		color: var(--ink);
+		font-weight: 600;
+	}
+	.stops { gap: 1rem; justify-content: flex-end; }
+	.stops label { gap: 0.5rem; color: var(--color-muted); font-size: 0.875rem; }
+	select {
+		font: 1rem var(--font-sans);
+		border: 1px solid var(--rule);
+		background-color: var(--paper);
+		color: var(--color-accent-2);
+		border-radius: 6px;
+		padding: 0 0.5rem;
+		width: 7rem;
+		height: 44px;
+	}
+	select:focus-visible, input:focus-visible + span, summary:focus-visible {
+		outline: 2px solid var(--ink);
+		outline-offset: 2px;
+	}
+	.diagram {
+		display: block;
+		width: 100%;
+		max-width: 31rem;
+		margin: 1.125rem auto;
+		text-anchor: middle;
+	}
+	line { stroke: color-mix(in srgb, var(--color-global-text) 35%, transparent); stroke-width: 2; }
+	rect { fill: var(--paper); }
+	text { fill: var(--color-muted); font: 17px var(--font-mono); }
+	[data-place] rect { stroke: var(--rule); fill: color-mix(in srgb, var(--color-global-text) 4%, var(--paper)); }
+	[data-place] text { fill: var(--color-accent-2); font: 550 19px var(--font-sans); }
+	.active line { stroke: var(--ink); stroke-width: 4; }
+	[data-place].active rect { fill: var(--ink); stroke: var(--ink); }
+	[data-place].active text { fill: var(--paper); font-weight: 650; }
+	[data-road].active text { fill: var(--ink); font-weight: bold; }
+	[data-road].active rect { fill: var(--tint); }
+	.result {
+		border-top: 1px dashed var(--rule);
+		padding-top: 0.75rem;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 0.25rem 1rem;
+	}
+	.result strong { text-wrap: pretty; word-break: keep-all; }
+	.result span { white-space: nowrap; font-size: 0.875rem; }
+	.result b { color: var(--ink); font: 600 1.25rem var(--font-mono); margin-left: 0.25rem; }
+	p, noscript { margin: 0; font-size: 0.875rem; color: var(--color-muted); }
+	.remark { margin-top: 0.25rem; }
+	.source { font-size: 0.8125rem; }
+	.matrix { margin-block: 0.375rem; font-size: 0.875rem; }
+	summary { min-height: 44px; padding-block: 10px; cursor: pointer; color: var(--color-link); }
+	code { font-family: var(--font-mono); }
+	table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 0.8125rem; margin-block: 0.75rem; }
+	td, th { padding: 0.3rem 0; text-align: center; border-bottom: 1px solid var(--rule); }
+	td { font-family: var(--font-mono); color: var(--color-muted); }
+	.linked { background-color: var(--tint); color: var(--ink); font-weight: 600; }
+	@media (max-width: 39rem) {
+		.editions { float: none; width: fit-content; margin: 0 auto 0.75rem; }
+		.stops { justify-content: space-between; gap: 0.75rem; }
+		.stops label { flex: 1; min-width: 0; white-space: nowrap; }
+		select { min-width: 0; width: 100%; flex: 1; }
+		table { font-size: 0.75rem; }
+		th span { writing-mode: vertical-rl; vertical-align: middle; }
+		tr > :first-child { width: 3.5em; }
+	}
+	@media (scripting: none) { .editions, .stops { display: none; } }
+</style>
