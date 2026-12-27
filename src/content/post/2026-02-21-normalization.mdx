@@ -142,7 +142,7 @@ print(np.abs(normalized_manual - normalized_sklearn))
 
 在深度神经网络中，我们不仅要对输入数据做归一化，还需要对**中间层的输出**做归一化。因为随着网络层数的加深，每一层的参数变动会导致下一层输入的分布发生剧烈变化（这被称为 Internal Covariate Shift）。
 
-这就引出了 **Batch Normalization (BN)** 和 **Layer Normalization (LN)**。它们的核心区别在于：**计算均值 $\mu$ 和方差 $\sigma$ 的维度不同。**
+这就引出了 **Batch Normalization (BN)** 和 **Layer Normalization (LN)**。它们的核心区别在于**沿不同的维度计算均值 $\mu$ 和方差 $\sigma^2$**。
 
 <Experiment id="layers" title="改一个数，谁会跟着变？">
   <NormalizationExperiment kind="layers" />
@@ -218,9 +218,9 @@ print(bn(x))
 
 # --- 2. Layer Normalization ---
 # 它是对每一行（样本）做归一化
-# 第一行是 [1.0, 2.0, 3.0]，均值 2.0，标准差 ≈ 1.2247
+# 第一行是 [1.0, 2.0, 3.0]，均值 2.0，方差 2/3，标准差约为 0.8165
 ln = nn.LayerNorm(normalized_shape=3)
-# 输出结果中，第一行的数据会被拉伸到均值0附近
+# 标准化后，第一行约为 [-1.2247, 0.0000, 1.2247]
 print(ln(x))
 ```
 
@@ -277,7 +277,7 @@ $$
 
 - 结果形状：
 
-  如果你有 $C$ 个通道，你就会得到 $C$ 个均值 ($\mu$) 和 $C$ 个方差 ($\sigma$)。
+  如果你有 $C$ 个通道，你就会得到 $C$ 个均值 ($\mu$) 和 $C$ 个方差 ($\sigma^2$)。
 
 
 ```python
@@ -328,7 +328,7 @@ LN 在图像中比较少用（除非是 Vision Transformer），它的核心逻�
 
 - 结果形状：
 
-  如果你有 $N$ 张图，你就会得到 $N$ 个均值 ($\mu$) 和 $N$ 个方差 ($\sigma$)。
+  如果你有 $N$ 张图，你就会得到 $N$ 个均值 ($\mu$) 和 $N$ 个方差 ($\sigma^2$)。
 
 
 ```python
@@ -495,42 +495,30 @@ RMSNorm 本质上是 Layer Norm 的**简化版**和**加速版**。
 
 
 
-LN 的计算分为两步：
+先看 LN 的标准化部分。假设标准差大于 0，下面的推导先省略防止除零的小量 $\varepsilon$。
 
-1. **去均值 (Center)：** $x - \mu$ （让数据中心对齐到 0）
-2. **除方差 (Scale)：** 除以 $\sigma$ （让数据缩放到统一幅度）
+1. **平移 (Center)**，减去均值 $\mu$，让数据的中心对齐到 0。
+2. **缩放 (Scale)**，除以标准差 $\sigma$，让数据的标准差变为 1。
 
-公式如下：
-
-
+再加上可学习的缩放因子 $\gamma$ 和偏置 $\beta$，就得到 LN 的输出。
 
 $$
-\hat{x} = \frac{x - \mu}{\sigma} \cdot \gamma + \beta
+y = \frac{x - \mu}{\sigma} \cdot \gamma + \beta
 $$
-
-这里有两个操作：**平移（减 $\mu$）** 和 **缩放（除 $\sigma$）**。
-
-
 
 #### （2）RMSNorm 的发现
 
+如果跳过减均值这一步，只保留缩放，模型还能训练好吗？Biao Zhang 和 Rico Sennrich 在 [RMSNorm 论文](https://arxiv.org/abs/1910.07467)里做了这个实验。
 
-
-RMSNorm 的作者（Geoffrey Hinton 的学生）在研究中发现了一个惊人的现象：
-
-Layer Norm 起作用，主要是靠"缩放（Scaling）"，而"平移（Centering）"其实没啥大用！
-
-也就是说，把数据拉到均值为 0 这个操作，对于深层 Transformer 的训练稳定性贡献很小，但计算均值 $\mu$ 却要花时间。
-
-
+在他们测试的多种模型和任务上，RMSNorm 和 Layer Norm 的表现相近。
 
 #### （3）RMSNorm 的核心逻辑
 
 
 
-既然"平移"没用，那就砍掉它！
+RMSNorm 直接用输入的均方根做缩放，省去了减均值这一步。它也不要求输入的均值为 0。
 
-RMSNorm 不去计算均值 $\mu$，也不做 $x - \mu$ 的操作。它强制认为数据的均值就是 0（或者说它不在乎均值是多少），它只做一件事：根据数据的"幅值"进行缩放。
+拿前面那行 $[1, 2, 3]$ 来看，标准差约为 $0.8165$，均方根却是 $\sqrt{(1^2+2^2+3^2)/3} \approx 2.1602$。三个正数除以同一个正数，结果仍然全是正数，均值自然也大于 0。
 
 
 
@@ -607,9 +595,7 @@ RMSNorm 不去计算均值 $\mu$，也不做 $x - \mu$ 的操作。它强制认�
 
 
 
-RMSNorm 少算了一个均值 $\mu$，少做了一次减法。虽然在单层看微不足道，但在一个几十层深、数千亿参数、训练语料以 Token 为万亿单位计算的模型中，这些节省下来的浮点运算（FLOPS）加起来就是**巨大的训练时间和电费节省**。
-
-- 实验表明，RMSNorm 可以比 LN 提速约 **10% ~ 40%**（取决于具体实现）。
+RMSNorm 省去了计算均值 $\mu$ 和逐个减去均值的操作。原论文报告的运行时间降幅在不同模型上是 **7% 到 64%**。具体到自己训练的模型，能省多少时间还得在相同硬件和训练配置下实测。
 
 
 
@@ -617,7 +603,7 @@ RMSNorm 少算了一个均值 $\mu$，少做了一次减法。虽然在单层看
 
 
 
-令人惊讶的是，去掉了"去均值"操作，模型的收敛效果并没有变差，在很多任务上甚至微弱优于 LN。这证明了 Transformer 确实具有内在的鲁棒性，不需要强行把分布中心拉回 0。
+原论文里，有些任务换成 RMSNorm 后，指标还有小幅提升。换到其他模型或数据集上，仍然要对比验证集表现。
 
 
 
@@ -625,7 +611,7 @@ RMSNorm 少算了一个均值 $\mu$，少做了一次减法。虽然在单层看
 
 
 
-RMSNorm 的公式更简单，分母更不容易出现极端情况，对于使用 fp16（半精度）或 bf16 进行训练的大模型来说，数值上更稳定，不容易炸梯度。
+如果输入全是 0，均方根也会是 0。所以下面实现时，我把分母写成 $\sqrt{\frac{1}{n}\sum_i x_i^2 + \varepsilon}$。这个小量能避免除零，混合精度训练时还得留意平方和求均值时用的数据类型。
 
 
 
@@ -647,15 +633,15 @@ class RMSNorm(nn.Module):
         self.weight = nn.Parameter(torch.ones(dim))
 
     def forward(self, x):
-        # 1. 计算均方根 (RMS)
+        # 1. 计算加上 eps 后的均方根倒数
         # x.pow(2) -> 平方
         # .mean(-1) -> 求均值
         # + eps -> 防止分母为0
         # .rsqrt() -> 开根号并取倒数 (1/sqrt(...))
-        rms = torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
+        inv_rms = torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
         
         # 2. 归一化并应用可学习参数
-        return x * rms * self.weight
+        return x * inv_rms * self.weight
 
 # 对比 Layer Norm
 # ln = nn.LayerNorm(dim) 
