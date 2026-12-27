@@ -73,8 +73,8 @@ const initial = theoreticalHistogram(5);
 	.choices, .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 	button { touch-action: manipulation; min-height: 44px; padding: .45rem .8rem; border: 1px solid var(--paper-line); border-radius: .35rem; color: var(--color-accent); cursor: pointer; font: inherit; }
 	.choices button { flex: 1; padding-inline: .35rem; }
-	button[aria-pressed="true"], [data-add] { background: color-mix(in srgb, var(--color-accent) 10%, transparent); border-color: var(--color-accent); }
-	button:hover { background: color-mix(in srgb, var(--color-accent) 16%, transparent); }
+	button[aria-pressed="true"], [data-add] { background: color-mix(in srgb, var(--color-accent) 5%, transparent); border-color: var(--color-accent); }
+	button:hover { color: var(--color-accent-2); background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
 	button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 	button:disabled { opacity: .5; cursor: default; }
 	figure { margin: 1rem 0; }

@@ -244,6 +244,53 @@ html.theme-transition #to-top-btn {
 	--tw-prose-th-borders: #666;
 }
 
+/* 表格按可用列宽换行，避免设备编号和文件名撑宽整个页面。 */
+[data-reading-body] table:not(.not-prose *) {
+	overflow-wrap: anywhere;
+}
+
+/* 工作流长截图只展示首尾两段，灯箱仍可查看整张原图。 */
+.workflow-screens {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	align-items: center;
+	gap: 1.5rem 3rem;
+}
+.workflow-screens img {
+	width: 100%;
+	height: auto;
+	margin: 0;
+}
+.workflow-screens > img,
+.workflow-log {
+	flex: 0 1 16.5rem;
+	max-width: 100%;
+	min-width: 0;
+}
+.workflow-log img {
+	aspect-ratio: 1220 / 1500;
+	object-fit: cover;
+	object-position: top;
+}
+.workflow-log img:last-child {
+	object-position: bottom;
+}
+.workflow-log span {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	margin-block: 0.5rem;
+	font-size: 0.75rem;
+	color: var(--color-muted);
+}
+.workflow-log span::before,
+.workflow-log span::after {
+	content: "";
+	flex: 1;
+	border-top: 1px dashed var(--paper-line);
+}
+
 /* ==========================================================================
    KaTeX 数学公式排版
    ========================================================================== */
@@ -257,6 +304,11 @@ html.theme-transition #to-top-btn {
 /* KaTeX 颜色跟随正文/主题（暗色模式下也清晰） */
 .katex {
 	color: var(--color-global-text);
+}
+
+[data-reading-body] :is(.expressive-code pre, .katex-display):focus-visible {
+	outline: 2px solid var(--color-accent);
+	outline-offset: -2px;
 }
 
 /* 局部背景跟着内容滚动，只在还有可横滑的内容时露出边缘阴影。 */
@@ -277,6 +329,11 @@ html.theme-transition #to-top-btn {
 		0.85rem 100%;
 	background-repeat: no-repeat;
 	background-attachment: local, local, scroll, scroll;
+}
+
+/* 直达实验时，避免浏览器仍朝折叠时的旧位置平滑滚动。 */
+html.scroll-smooth:has([data-experiment]:target) {
+	scroll-behavior: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {

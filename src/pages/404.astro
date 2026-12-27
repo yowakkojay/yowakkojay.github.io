@@ -2,12 +2,18 @@
 import PageLayout from "@/layouts/Base.astro";
 
 const meta = {
-	description: "Oops! It looks like this page is lost in space!",
-	title: "Oops! You found a missing page!",
+	description: "这个地址没有对应的页面。可以回到首页，或从文章和手记中继续找。",
+	title: "404 · 找不到这一页",
 };
 ---
 
 <PageLayout meta={meta}>
-	<h1 class="title mb-12">404 | Oops something went wrong</h1>
-	<p class="mb-8">Please use the navigation to find your way back</p>
+	<p class="text-accent mb-3 font-mono text-sm">404</p>
+	<h1 class="page-title">找不到这一页</h1>
+	<p class="page-lead">链接可能有误，或者这篇笔记已经搬家了。</p>
+	<nav aria-label="继续浏览" class="paper-rule mt-8 flex flex-wrap gap-x-7 gap-y-3 pt-5">
+		<a class="paper-link" href="/"><span class="text-accent" aria-hidden="true">←</span> 回到首页</a>
+		<a class="paper-link" href="/posts/">文章归档</a>
+		<a class="paper-link" href="/notes/">全部手记</a>
+	</nav>
 </PageLayout>

@@ -170,6 +170,16 @@ const readingTime = `约 ${remarkPluginFrontmatter.readingTimeMinutes as number}
 		for (const experiment of document.querySelectorAll("[data-reading-body] [data-experiment]")) {
 			observer.observe(experiment);
 		}
+		// 仅可横向滚动的代码和公式需要键盘焦点，折叠展开或换屏时重新判断。
+		const overflow = new ResizeObserver((entries) => {
+			for (const { target } of entries) {
+				if (target.scrollWidth > target.clientWidth) target.setAttribute("tabindex", "0");
+				else target.removeAttribute("tabindex");
+			}
+		});
+		for (const block of document.querySelectorAll("[data-reading-body] :is(.expressive-code pre, .katex-display):not([tabindex])")) {
+			overflow.observe(block);
+		}
 		const onScroll = () => {
 			const y = Math.max(0, window.scrollY);
 			if (Math.abs(y - directionAnchor) >= 8) {
@@ -201,6 +211,7 @@ const readingTime = `约 ${remarkPluginFrontmatter.readingTimeMinutes as number}
 			leave?.();
 			controller.abort();
 			observer.disconnect();
+			overflow.disconnect();
 		};
 	});
 </script>

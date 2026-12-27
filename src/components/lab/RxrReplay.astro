@@ -99,7 +99,7 @@ import { rxrExamples } from "@/data/rxrExamples";
 	p { margin-block: .8rem; }
 	.choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
 	button { touch-action: manipulation; min-width: 44px; min-height: 44px; padding: .35rem .5rem; border: 1px solid var(--paper-line); border-radius: .5rem; cursor: pointer; color: var(--color-accent); font: inherit; }
-	button[aria-pressed=true] { background: color-mix(in srgb, var(--color-accent) 12%, transparent); border-color: var(--color-accent); }
+	button[aria-pressed=true] { background: color-mix(in srgb, var(--color-accent) 5%, transparent); border-color: var(--color-accent); }
 	button:disabled { opacity: .4; cursor: default; }
 	button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 	.instruction { border-left: 2px solid var(--paper-line); padding-left: .8rem; }
@@ -109,7 +109,7 @@ import { rxrExamples } from "@/data/rxrExamples";
 	li { min-height: 51px; border: 1px solid var(--paper-line); border-radius: .35rem; text-align: center; font-family: var(--font-mono); line-height: 1.6; padding-block: .2rem; }
 	li small { display: block; font: .625rem/1.5 var(--font-sans); color: var(--color-muted); }
 	li.goal { border-bottom: 3px solid var(--color-accent); }
-	li.visited { background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
+	li.visited { background: color-mix(in srgb, var(--color-accent) 5%, transparent); }
 	li.current { outline: 2px solid var(--color-accent); outline-offset: 1px; color: var(--color-accent); font-weight: 700; }
 	.controls { display: flex; align-items: center; gap: .45rem; margin-top: 1rem; }
 	.controls label { flex: 1; min-width: 0; font-size: .8125rem; text-align: center; }

@@ -60,26 +60,13 @@ tags:
 
 系统的工作流程如下：
 
-<div style="text-align: center;">
-<div style="display: inline-flex; gap: 40px; align-items: center;">
-<img src="/images/2026-04-24-ai-workflow/openclaw%E6%8E%A5%E5%85%A5feishu%E6%9C%BA%E5%99%A8%E4%BA%BA.webp" style="height: 600px; width: auto; display: block; margin-right: 40px;" />
-<div style="display: flex; flex-direction: column; line-height: 0; font-size: 0;">
-  <div style="height: 270px; overflow: hidden; position: relative;">
-    <img src="/images/2026-04-24-ai-workflow/%E5%9F%9F%E5%90%8Dwebhook.webp" style="height: 900px; width: auto; display: block;" />
-    <svg style="position: absolute; bottom: -1px; left: 0; width: 100%; height: 20px; display: block;" viewBox="0 0 200 20" preserveAspectRatio="none">
-      <path d="M0,5 L16.67,15 L33.33,5 L50,15 L66.67,5 L83.33,15 L100,5 L116.67,15 L133.33,5 L150,15 L166.67,5 L183.33,15 L200,5 L200,20 L0,20 Z" fill="white"/>
-      <polyline points="0,5 16.67,15 33.33,5 50,15 66.67,5 83.33,15 100,5 116.67,15 133.33,5 150,15 166.67,5 183.33,15 200,5" fill="none" stroke="black" stroke-width="2"/>
-    </svg>
+<div class="workflow-screens">
+  <img src="/images/2026-04-24-ai-workflow/openclaw接入feishu机器人.webp" alt="飞书机器人发来 PR 提交成功的通知，列出了改动和测试结果。" width="1220" height="2778" loading="lazy" decoding="async" />
+  <div class="workflow-log">
+    <img src="/images/2026-04-24-ai-workflow/域名webhook.webp" alt="OpenClaw 日志上半段，收到指令后开始检查 GitHub 上的 issue。" width="1220" height="5266" loading="lazy" decoding="async" />
+    <span aria-hidden="true" data-pagefind-ignore>中间步骤省略</span>
+    <img src="/images/2026-04-24-ai-workflow/域名webhook.webp" alt="OpenClaw 日志下半段，返回相关 issue 的检查结果。" width="1220" height="5266" loading="lazy" decoding="async" />
   </div>
-  <div style="height: 270px; overflow: hidden; position: relative;">
-    <img src="/images/2026-04-24-ai-workflow/%E5%9F%9F%E5%90%8Dwebhook.webp" style="height: 900px; width: auto; display: block; margin-top: -630px;" />
-    <svg style="position: absolute; top: -1px; left: 0; width: 100%; height: 20px; display: block;" viewBox="0 0 200 20" preserveAspectRatio="none">
-      <path d="M0,5 L16.67,15 L33.33,5 L50,15 L66.67,5 L83.33,15 L100,5 L116.67,15 L133.33,5 L150,15 L166.67,5 L183.33,15 L200,5 L200,0 L0,0 Z" fill="white"/>
-      <polyline points="0,5 16.67,15 33.33,5 50,15 66.67,5 83.33,15 100,5 116.67,15 133.33,5 150,15 166.67,5 183.33,15 200,5" fill="none" stroke="black" stroke-width="2"/>
-    </svg>
-  </div>
-</div>
-</div>
 </div>
 
 **任务执行实时日志**（OpenClaw Web UI + Cloudflare Tunnel 反向代理）

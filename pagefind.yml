@@ -1,0 +1,4 @@
+# 行内公式仅索引一次可见文字。跳过含 TeX 源码的 MathML 副本和独立公式块。
+exclude_selectors:
+  - ".katex-mathml"
+  - ".katex-display"

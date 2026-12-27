@@ -63,7 +63,10 @@
 	}
 
 	&[data-admonition-type="caution"] {
-		--admonition-color: var(--color-orange-400);
+		--admonition-color: var(--color-orange-800);
+		@variant dark {
+			--admonition-color: var(--color-orange-400);
+		}
 		@apply bg-orange-400/5;
 
 		.admonition-title::before {
