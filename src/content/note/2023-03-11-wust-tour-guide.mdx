@@ -1,10 +1,10 @@
 ---
 title: 武科大到武科带，最短距离只有 1
-description: 大二写了个旅游区景点导游系统。我给游客挑了八个景点，全是大学。数了一下，一共七所。
+description: 大二手搓了个旅游区导游系统。验收用的地图上一共七个景点，光我母校就占了俩。
 previewImage:
   src: ../../assets/notes/wust-tour-map.png
-  alt: 课设地图上的八个景点，武科大和武科带之间连着一条标了 1 的路。
-  caption: 按 3 月版课设数据重画的路线图
+  alt: 验收地图上的七个景点，武科大和武科带之间连着一条标了 1 的路。
+  caption: 验收用的地图，按 8 月版数据重画
 publishDate: 2023-03-11T20:40:03+08:00
 kind: short
 draft: false
@@ -16,25 +16,37 @@ draft: false
 比如我想复制一个二维数组，`copy()` 没用明白，最后老老实实套了两层 `for`，一个格子一个格子地抄。还专门[记了下来](https://github.com/sixteeeenTang/DataStructureCourseDesign/blob/master/课设遇到的问题.md)。
 :::
 
+import { Image } from "astro:assets";
+import terminal from "../../assets/notes/wust-tour-terminal.png";
 import Experiment from "@/components/lab/Experiment.astro";
 import TourExperiment from "@/components/lab/TourExperiment.astro";
 
 大二做数据结构课设，花了五天写了个「旅游区景点导游系统」。往黑框里敲两个地名，就能查到最短路线。
 
-我给游客挑了八个景点，全是大学。数了一下，一共七所。
+后来验收用的是 8 月那版地图。一共七个景点，光我母校就占了俩。
 
-0 号是武科大，7 号是武科带。武科带是我们给母校起的外号。从 0 号走到 7 号，站在原地改个口就到了。
+5 号是武科大，6 号是武科带。武科带是我们给母校起的外号。从 5 号走到 6 号，站在原地改个口就到了。
 
-偏偏我自己在[添加路径的函数](https://github.com/sixteeeenTang/DataStructureCourseDesign/blob/63e8f3dccc1a409d3afcc676bfe28a8771da2ec2/代码/Graph.cpp#L188-L200)里写了个判断，距离不能填 0。
+偏偏我自己在[添加路径的函数](https://github.com/sixteeeenTang/DataStructureCourseDesign/blob/24af0df75d7f36d0afdc7de57a1e54dcc6651403/代码/Graph.cpp#L188-L200)里写了个判断，距离不能填 0。
 
-于是我在 [路径信息.txt](https://github.com/sixteeeenTang/DataStructureCourseDesign/blob/63e8f3dccc1a409d3afcc676bfe28a8771da2ec2/代码/路径信息.txt#L8) 的最后一行填了个 `7-0-1`。7 号到 0 号，距离 1。
+于是我在 [路径信息.txt](https://github.com/sixteeeenTang/DataStructureCourseDesign/blob/24af0df75d7f36d0afdc7de57a1e54dcc6651403/代码/路径信息.txt#L7) 的最后一行填了个 `6-5-1`。6 号到 5 号，距离 1。
+
+<figure class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 [&>img]:col-span-full [&>button]:order-last">
+  <Image
+    src={terminal}
+    alt="黑底白字的旅游区景点导游系统。选菜单第 5 项，输入武科大和武科带，程序算出的最短距离是 1。"
+    format="webp"
+    quality={92}
+  />
+  <figcaption class="my-0!">用 8 月那版代码重新跑了一遍。</figcaption>
+</figure>
 
 <Experiment id="tour" title="从武科大出发，去哪儿逛逛？" open>
   <TourExperiment />
 </Experiment>
 
-8 月又改了一版，添了几个正经景点。黄家湖的介绍是「风景宜人」，东湖是「风景也宜人」。
+给黄家湖写介绍，我填了「风景宜人」。轮到东湖，我多敲了一个字。
 
-北大、清华、南开都没了，武科带还在。
+「风景也宜人」。
 
-[当年的代码](https://github.com/sixteeeenTang/DataStructureCourseDesign) · [3 月的景点表](https://github.com/sixteeeenTang/DataStructureCourseDesign/blob/63e8f3dccc1a409d3afcc676bfe28a8771da2ec2/代码/景点信息.txt) · [8 月的景点表](https://github.com/sixteeeenTang/DataStructureCourseDesign/blob/24af0df75d7f36d0afdc7de57a1e54dcc6651403/代码/景点信息.txt)
+[当年的代码](https://github.com/sixteeeenTang/DataStructureCourseDesign) · [验收用的景点表](https://github.com/sixteeeenTang/DataStructureCourseDesign/blob/24af0df75d7f36d0afdc7de57a1e54dcc6651403/代码/景点信息.txt)

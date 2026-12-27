@@ -109,7 +109,7 @@ pinned: false
 | 概率论与数理统计 | `#correlation` 拖动散点、`#dice` 掷骰子 |
 | 归一化 | `#descent` 梯度下降、`#layers` 归一化矩阵 |
 | GRPO | `#grpo` 组内奖励 |
-| 旅游区导游系统 | `#tour` 切换两版地图、查最短路和邻接矩阵 |
+| 旅游区导游系统 | `#tour` 在验收版地图上查最短路和邻接矩阵 |
 | 归并排序、机器狗 | `#merge` 排序稳定性、`#dog` 巡线 |
 
 导航的户型、门、起点和指令在展开时生成。默认双视角，俯视图和第一人称共用位置和朝向。第一人称模块只在展开且需要时加载，地图扇形复用同一帧的射线数据。另一个示例使用 [RxR](https://github.com/google-research-datasets/RxR)（Ku et al., 2020，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）的 `val_seen` 标注。核对 `src/data/rxrExamples.ts` 时，按 `instruction_id` 配对 guide 与 follower 的 100588、105595、110204 三条记录，依次给参考和跟随路线中的不同视点分配字母，保留原始评分，中文指令为概述。未包含 [Matterport3D](https://kaldir.vc.in.tum.de/matterport/MP_TOS.pdf) 全景或房屋模型。
